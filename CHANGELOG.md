@@ -24,6 +24,11 @@ Builds:
 - Processor choice with `--abi arm64,arm,x64` or `abis`, for APKs and AABs. The
   ledger records the processors each file has code for.
 - `build --dry-run` prints the commands and output folders and changes nothing.
+- Release checks (`checks`, each `off`, `warn` or `error`): everything is
+  committed, the version code is new, the right certificate, id and version are
+  in the file, the kept symbols belong to it, names are hidden, and it is not
+  debuggable. An error stops the build or gives it the new status `rejected`,
+  which cannot be published. All are off unless you set them.
 
 ## 0.2.2 - 2026-10-06
 

@@ -33,7 +33,7 @@ did not fail. `list`, `export`, `mark`, `delete`, `verify` and `prune` work with
 | 64 | Usage: unknown command, option or id; delete without `--yes` |
 | 66 | No Flutter project |
 | 69 | An upload to Play, Crashlytics or Sentry failed |
-| 70 | At least one build failed (the failed rows and `build.log` are kept) |
+| 70 | At least one build failed or was rejected by a release check (the failed rows and `build.log` are kept) |
 | 71 | A trace could not be de-obfuscated |
 | 72 | A delete or prune was refused or failed |
 | 73 | `init`: the config file already exists (was 1 before 0.2.0) |

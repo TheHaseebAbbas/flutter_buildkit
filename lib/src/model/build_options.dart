@@ -84,3 +84,44 @@ enum Abi {
             'Unknown processor "$value". Use arm64, arm or x64.'),
       );
 }
+
+/// What the release checks look at (`checks` in the config).
+enum ReleaseCheck {
+  /// Everything is committed.
+  cleanGit('clean_git'),
+
+  /// The version code is higher than that of the last released build.
+  versionCode('version_code'),
+
+  /// The right certificate signed every file.
+  signer('signer'),
+
+  /// Application id and version inside the file are the ones asked for.
+  version('version'),
+
+  /// The kept Dart symbols belong to the code in the file.
+  symbols('symbols'),
+
+  /// None of `known_classes` can be read in the code.
+  hiddenNames('hidden_names'),
+
+  /// The app is not debuggable.
+  notDebuggable('not_debuggable');
+
+  const ReleaseCheck(this.key);
+
+  /// Name in the config.
+  final String key;
+}
+
+/// What happens when a release check finds a problem.
+enum CheckMode {
+  /// The check does not run.
+  off,
+
+  /// The problem is shown.
+  warn,
+
+  /// The build is not started, or is rejected.
+  error,
+}

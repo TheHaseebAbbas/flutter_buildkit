@@ -71,6 +71,7 @@ class ProfileConfig {
     this.dartDefineFile,
     this.packageName,
     this.extraArgs = const [],
+    this.checks = const {},
   });
 
   /// Flavor to build, or null for none.
@@ -103,6 +104,9 @@ class ProfileConfig {
   /// Arguments added after those of the config and the flavor.
   final List<String> extraArgs;
 
+  /// Release checks that differ from those of the config.
+  final Map<ReleaseCheck, CheckMode> checks;
+
   static const _keys = {
     'flavor',
     'type',
@@ -114,6 +118,7 @@ class ProfileConfig {
     'dart_define_file',
     'package_name',
     'extra_args',
+    'checks',
   };
 
   /// Reads the profile [name] from its YAML map.
@@ -143,6 +148,7 @@ class ProfileConfig {
         dartDefineFile: y['dart_define_file'] as String?,
         packageName: y['package_name'] as String?,
         extraArgs: _stringList(y['extra_args']),
+        checks: AppConfig._checks(y['checks'], '$where.checks'),
       );
     } on FormatException catch (e) {
       throw ConfigException('$where: ${e.message}');
@@ -267,6 +273,9 @@ class AppConfig {
     this.flavors = const {},
     this.profiles = const {},
     this.abis = const [],
+    this.checks = const {},
+    this.expectedSigner,
+    this.knownClasses = const [],
     this.play = const PlayConfig(),
     this.crashlytics = const CrashlyticsConfig(),
     this.sentry = const SentryConfig(),
@@ -360,6 +369,20 @@ class AppConfig {
   /// Processors to build APKs and AABs for (`abis`); empty for Flutter's own
   /// choice.
   final List<Abi> abis;
+
+  /// Release checks (`checks`); a check that is not named is off.
+  final Map<ReleaseCheck, CheckMode> checks;
+
+  /// SHA-256 of the certificate that must sign releases (`expected_signer`).
+  final String? expectedSigner;
+
+  /// Classes of the app whose names must not be readable in a release
+  /// (`known_classes`).
+  final List<String> knownClasses;
+
+  /// The checks for a build of [profile]: the profile's over the config's.
+  Map<ReleaseCheck, CheckMode> checksFor(String? profile) =>
+      {...checks, ...?profiles[profile]?.checks};
 
   /// Google Play settings (`play`).
   final PlayConfig play;
@@ -539,6 +562,9 @@ class AppConfig {
           flavors: c.flavors,
           profiles: c.profiles,
           abis: c.abis,
+          checks: c.checks,
+          expectedSigner: c.expectedSigner,
+          knownClasses: c.knownClasses,
           play: c.play,
           crashlytics: c.crashlytics,
           sentry: c.sentry,
@@ -613,6 +639,9 @@ class AppConfig {
           '${e.key}': ProfileConfig.fromYaml('${e.key}', e.value),
       },
       abis: _abis(y['abis']),
+      checks: _checks(y['checks'], 'checks'),
+      expectedSigner: _signer(y['expected_signer']),
+      knownClasses: _stringList(y['known_classes']),
       play: PlayConfig(
         serviceAccountJson: expand(env['PLAY_SERVICE_ACCOUNT_JSON'] ??
             playY['service_account_json'] as String?),
@@ -634,6 +663,31 @@ class AppConfig {
         url: env['SENTRY_URL'] ?? sentryY['url'] as String?,
       ),
     );
+  }
+
+  static Map<ReleaseCheck, CheckMode> _checks(Object? v, String where) {
+    if (v == null) return const {};
+    if (v is! Map) {
+      throw ConfigException('$where must map a check to off, warn or error.');
+    }
+    return {
+      for (final e in v.entries)
+        ReleaseCheck.values.firstWhere((c) => c.key == e.key,
+                orElse: () => throw ConfigException(
+                    '$where: unknown check "${e.key}". Use '
+                    '${ReleaseCheck.values.map((c) => c.key).join(', ')}.')):
+            CheckMode.values.firstWhere((m) => m.name == e.value,
+                orElse: () => throw ConfigException(
+                    '$where.${e.key} must be off, warn or error.')),
+    };
+  }
+
+  static String? _signer(Object? v) {
+    if (v == null) return null;
+    final hex = '$v'.replaceAll(':', '').toLowerCase();
+    if (RegExp(r'^[0-9a-f]{64}$').hasMatch(hex)) return hex;
+    throw ConfigException(
+        'expected_signer must be the SHA-256 of a certificate, 64 hex digits.');
   }
 
   static List<Abi> _abis(Object? v) {
@@ -777,6 +831,10 @@ class AppConfig {
           'entry_points=${f.entryPoints.entries.map((e) => '${e.key}:${e.value}').join(',')}',
       ].join(' ');
     }
+    if (checks.isNotEmpty) {
+      lines['checks'] =
+          checks.entries.map((e) => '${e.key.key}=${e.value.name}').join(' ');
+    }
     for (final e in profiles.entries) {
       final f = e.value;
       lines['profiles.${e.key}'] = [
@@ -870,6 +928,19 @@ flavors:
 #     mode: release
 #     abis: [arm64]
 #     dart_define_file: config/staging.json
+
+# What must be right before a release is handed out: off, warn or error. An
+# error stops the build, or marks the finished one as rejected.
+# checks:
+#   clean_git: error          # everything is committed
+#   version_code: error       # higher than the last released build
+#   signer: error             # signed with expected_signer
+#   version: error            # id and version inside the file are right
+#   symbols: error            # the kept symbols belong to the file
+#   hidden_names: warn        # known_classes cannot be read in the code
+#   not_debuggable: error
+# expected_signer: <SHA-256 of your certificate; not a secret>
+# known_classes: [HomeScreen]
 
 # What "delete" keeps (symbols, mappings and the ledger row) and what "prune"
 # removes. retain_on lists "published", "play" (any Play upload) or Play tracks.

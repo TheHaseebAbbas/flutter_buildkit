@@ -466,7 +466,9 @@ class App {
         BuildStatus.published => console.style.green(r.statusLabel),
         BuildStatus.uploaded => console.style.blue(r.statusLabel),
         BuildStatus.built => r.statusLabel,
-        BuildStatus.failed => console.style.red(r.statusLabel),
+        BuildStatus.failed ||
+        BuildStatus.rejected =>
+          console.style.red(r.statusLabel),
       };
 
   static String _when(BuildRecord r) => r.createdAt
@@ -660,7 +662,7 @@ class App {
     final marking = action == 0;
     final picks = await _pickMany(
       marking ? 'Mark which builds as published?' : 'Clear which builds?',
-      where: (r) => !r.isFailed && (marking ? !r.isPublished : r.isPublished),
+      where: (r) => r.isUsable && (marking ? !r.isPublished : r.isPublished),
     );
     if (picks == null) return;
     for (final r in picks) {
@@ -676,7 +678,7 @@ class App {
 
   Future<void> _play() async {
     final r = await _pickOne('Upload which build to Google Play?',
-        where: (r) => r.type == ArtifactType.aab && !r.isFailed);
+        where: (r) => r.type == ArtifactType.aab && r.isUsable);
     if (r == null) return;
     final tracks = ['internal', 'alpha', 'beta', 'production'];
     final defaultIndex = tracks.indexOf(config.play.defaultTrack);

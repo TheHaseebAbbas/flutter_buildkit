@@ -106,6 +106,9 @@ enum BuildStatus {
   /// The build did not finish; only its log is kept.
   failed('failed'),
 
+  /// Built, but a release check found a problem; must not be released.
+  rejected('rejected'),
+
   /// Built and stored; not released anywhere.
   built('built'),
 
@@ -202,6 +205,7 @@ class BuildEvent {
     return switch (kind) {
       'built' => 'built',
       'build_failed' => 'build failed$n',
+      'rejected' => 'built, but rejected by a check$n',
       'uploaded' => 'uploaded to Google Play$n',
       'published' => 'marked published',
       'unpublished' => 'unmarked as published',
@@ -260,6 +264,7 @@ class BuildRecord {
     this.history = const [],
     this.notes,
     this.failure,
+    this.rejections = const [],
     this.command,
     this.signing,
     this.buildIds = const {},
@@ -367,6 +372,9 @@ class BuildRecord {
   /// keeps only its `build.log`.
   final BuildFailure? failure;
 
+  /// Problems the release checks found; a build with any must not be released.
+  final List<String> rejections;
+
   /// The `flutter build` command line that was run, when known.
   final String? command;
 
@@ -378,6 +386,12 @@ class BuildRecord {
 
   /// Whether the build did not finish; see [failure].
   bool get isFailed => failure != null;
+
+  /// Whether a release check rejected the finished build.
+  bool get isRejected => rejections.isNotEmpty;
+
+  /// Whether the build finished and no check rejected it.
+  bool get isUsable => !isFailed && !isRejected;
 
   /// Whether the build was marked published.
   bool get isPublished => publishedAt != null;
@@ -409,9 +423,11 @@ class BuildRecord {
   /// The most advanced state: published, else uploaded to Play, else built.
   BuildStatus get status => isFailed
       ? BuildStatus.failed
-      : isPublished
-          ? BuildStatus.published
-          : (isOnPlay ? BuildStatus.uploaded : BuildStatus.built);
+      : isRejected
+          ? BuildStatus.rejected
+          : isPublished
+              ? BuildStatus.published
+              : (isOnPlay ? BuildStatus.uploaded : BuildStatus.built);
 
   /// [status] in words, e.g. `published (Play internal, completed)`.
   String get statusLabel {
@@ -420,6 +436,7 @@ class BuildRecord {
         : 'Play ${play!.track}${play!.releaseStatus == null ? '' : ', ${play!.releaseStatus}'}';
     return switch (status) {
       BuildStatus.failed => 'failed (exit code ${failure!.exitCode})',
+      BuildStatus.rejected => 'rejected (${rejections.join('; ')})',
       BuildStatus.published =>
         onPlay.isEmpty ? 'published' : 'published ($onPlay)',
       BuildStatus.uploaded => 'uploaded to $onPlay',
@@ -473,7 +490,9 @@ class BuildRecord {
     if (history.isNotEmpty) return history;
     return ([
       BuildEvent(
-          createdAt, isFailed ? 'build_failed' : 'built', failure?.message),
+          createdAt,
+          isFailed ? 'build_failed' : (isRejected ? 'rejected' : 'built'),
+          failure?.message ?? (isRejected ? rejections.join('; ') : null)),
       if (play != null)
         BuildEvent(play!.uploadedAt, 'uploaded', play!.eventNote),
       if (publishedAt != null) BuildEvent(publishedAt!, 'published'),
@@ -551,6 +570,7 @@ class BuildRecord {
       history: added.isEmpty ? history : [...events, ...added],
       notes: notes ?? this.notes,
       failure: failure,
+      rejections: rejections,
       command: command,
       signing: signing,
       buildIds: buildIds,
@@ -602,6 +622,7 @@ class BuildRecord {
           'artifactsDeletedAt': artifactsDeletedAt!.toUtc().toIso8601String(),
         if (notes != null) 'notes': notes,
         if (failure != null) 'failure': failure!.toJson(),
+        if (rejections.isNotEmpty) 'rejections': rejections,
         if (command != null) 'command': command,
         if (signing != null) 'signing': signing!.toJson(),
         if (buildIds.isNotEmpty) 'buildIds': buildIds,
@@ -668,6 +689,9 @@ class BuildRecord {
           ? null
           : BuildFailure.fromJson(
               (json['failure']! as Map).cast<String, Object?>()),
+      rejections: [
+        for (final r in (json['rejections'] as List?) ?? const []) '$r',
+      ],
       command: json['command'] as String?,
       signing: json['signing'] == null
           ? null

@@ -14,6 +14,7 @@ import '../model/build_options.dart';
 import '../model/build_record.dart';
 import 'build_inspector.dart';
 import 'process_runner.dart';
+import 'release_checks.dart';
 
 /// Everything the user chose for one build.
 class BuildRequest {
@@ -201,6 +202,10 @@ class FlutterBuilder {
   ///
   /// Returns the stored [BuildRecord]. Throws [BuildException] if the build fails.
   Future<BuildRecord> build(BuildRequest request) async {
+    final problems = _split(await _checks.before(request));
+    if (problems.isNotEmpty) {
+      throw BuildException('Not built: ${problems.join('; ')}.');
+    }
     final started = DateTime.now();
     // Pick the id first, so a collision cannot surface after the build.
     final id = _freshId(started);
@@ -212,6 +217,19 @@ class FlutterBuilder {
     } finally {
       InterruptGuard.release(outDir);
     }
+  }
+
+  ReleaseChecks get _checks => ReleaseChecks(
+      projectDir: project.dir, config: config, ledger: ledger, runner: runner);
+
+  /// Logs the warnings in [findings] and returns the errors.
+  List<String> _split(List<CheckFinding> findings) {
+    final errors = <String>[];
+    for (final f in findings) {
+      final text = '${f.check.key}: ${f.message}';
+      f.mode == CheckMode.error ? errors.add(text) : log('Warning: $text.');
+    }
+    return errors;
   }
 
   /// The folder [request] would be built into now, and the command that would
@@ -337,7 +355,11 @@ class FlutterBuilder {
         ? await SigningInspector(runner)
             .inspect(File(ledger.resolve(artifacts.first.path)))
         : null;
-    _checkSigning(request, signing);
+    if (!config.checksFor(request.profile).containsKey(ReleaseCheck.signer)) {
+      _checkSigning(request, signing);
+    }
+    final rejections = _split(await _checks.after(request,
+        [for (final a in artifacts) File(ledger.resolve(a.path))], symbolsDir));
     final buildIds = symbolsDir == null
         ? const <String, String>{}
         : dartBuildIds(Directory(symbolsDir));
@@ -376,10 +398,15 @@ class FlutterBuilder {
       preBuild: request.preBuild,
       notes: request.notes,
       command: commandLine,
+      rejections: rejections,
     );
     await File(p.join(outDir, buildInfoName)).writeAsString(
         const JsonEncoder.withIndent('  ').convert(record.toJson()));
     await ledger.add(record);
+    if (rejections.isNotEmpty) {
+      throw BuildException('Built, but rejected: ${rejections.join('; ')}. '
+          'The files are in $outDir.');
+    }
     return record;
   }
 

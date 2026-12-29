@@ -75,9 +75,46 @@ profiles:
 
 `flutter_buildkit build beta-staging` builds it; name several to build several.
 Settings: `flavor`, `type`, `mode`, `abis`, `obfuscate`, `split_per_abi`,
-`target`, `dart_define_file`, `package_name`, `extra_args`. What a profile
+`target`, `dart_define_file`, `package_name`, `extra_args`, `checks`. What a profile
 leaves out comes from its flavor and then from the config. `extra_args` are
 added to those of the flavor. Options on the command line win over the profile.
+
+## Release checks
+
+Checks run on release builds. Each is `off` (the default), `warn` or `error`:
+
+```yaml
+checks:
+  clean_git: error
+  version_code: error
+  signer: error
+  version: error
+  symbols: error
+  hidden_names: warn
+  not_debuggable: error
+expected_signer: <SHA-256 of your certificate>
+known_classes: [HomeScreen, LoginBloc]
+```
+
+| Check | Passes when |
+|---|---|
+| `clean_git` | Nothing is uncommitted, new files included. |
+| `version_code` | It is higher than that of the last released build of the same application id. |
+| `signer` | Every file is signed with `expected_signer`. Without that setting, with the certificate of the last released build. The debug key never passes. |
+| `version` | The application id, version name and code inside the file are the ones asked for. |
+| `symbols` | The Dart symbols kept for the build have the build id of the code in the file. |
+| `hidden_names` | None of `known_classes` can be read in the Dart code. Name a few classes that are always in your app. |
+| `not_debuggable` | The app does not allow a debugger. |
+
+The first two run before the build and stop it. The others look into the
+finished APK or AAB; with `error` the build is marked `rejected`: its files stay
+for you to look at, and `publish` and `mark` refuse it. They do not run for IPA
+builds. A check that cannot run, for example because `aapt2` is missing, counts
+as failed. A profile can change single checks under its own `checks`.
+
+`expected_signer` is a fingerprint, not a secret. See it with
+`apksigner verify --print-certs app.apk`. This package never reads keystores or
+their passwords.
 
 ## Trusting a config
 

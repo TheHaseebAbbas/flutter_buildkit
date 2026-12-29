@@ -273,7 +273,7 @@ class Cli {
     return [
       for (final id in ids)
         if (id == 'latest' && allowLatest)
-          records.where((r) => !r.isFailed).firstOrNull ??
+          records.where((r) => r.isUsable).firstOrNull ??
               (throw _Usage('The ledger has no finished build.'))
         else if (ledger.byId(id) case final exact?)
           exact
@@ -506,7 +506,9 @@ class Cli {
     final manager = BuildManager(ledger);
     final changed = <BuildRecord>[];
     for (final r in _pick(rest)) {
-      if (r.isFailed) throw _Usage('${r.id} failed; nothing to publish.');
+      if (!r.isUsable && !clear) {
+        throw _Usage('${r.id} is ${r.status.code}; it cannot be published.');
+      }
       changed.add(clear
           ? await manager.unmarkPublished(r)
           : await manager.markPublished(r));
@@ -570,6 +572,9 @@ class Cli {
 
   Future<int> _publish(ArgResults a, List<String> rest) async {
     final r = _pick(rest).single;
+    if (!r.isUsable) {
+      throw _Usage('${r.id} is ${r.status.code}; it cannot be published.');
+    }
     final config = _config;
     final track = (a['track'] as String?) ?? config.play.defaultTrack;
     final status =

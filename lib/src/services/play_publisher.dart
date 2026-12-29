@@ -86,6 +86,10 @@ class PlayPublisher {
       throw PlayException('Only AAB builds can be uploaded to Google Play '
           '(this build is ${record.type.name}).');
     }
+    if (record.isRejected) {
+      throw PlayException('This build was rejected: '
+          '${record.rejections.join('; ')}.');
+    }
     if (record.isFailed || record.artifacts.isEmpty) {
       throw PlayException('This build has no files to upload.');
     }

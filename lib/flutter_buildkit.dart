@@ -50,6 +50,7 @@ export 'src/services/maintenance.dart';
 export 'src/services/flutter_builder.dart';
 export 'src/services/play_publisher.dart';
 export 'src/services/process_runner.dart';
+export 'src/services/release_checks.dart';
 export 'src/services/symbol_uploader.dart';
 export 'src/ui/console.dart';
 export 'src/ui/table.dart';
