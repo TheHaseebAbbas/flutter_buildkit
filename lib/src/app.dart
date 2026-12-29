@@ -104,9 +104,21 @@ class App {
         'Ledger   ${ledger.file.path}  (${ledger.records.length} builds)',
       ]);
 
-  /// Shows the banner and runs the main menu loop until the user quits.
+  /// Shows the banner and runs the main menu loop until the user quits. A
+  /// project without a config is offered the setup wizard first.
   Future<void> run() async {
     _banner();
+    if (config.configFile == null) {
+      if (await console.confirm(
+          'This project is not set up yet. Set it up now?',
+          defaultValue: true)) {
+        await setUpFromProject();
+      }
+      if (config.configFile == null) {
+        console.note('Using the defaults. "Set up from this project" in the '
+            'menu does it later.');
+      }
+    }
     while (true) {
       final choice = await console.choose(
         'Main menu',
