@@ -496,6 +496,7 @@ class App {
     'Flavor',
     'Mode',
     'Type',
+    'Processors',
     'Version',
     'Size',
     'Status',
@@ -519,6 +520,7 @@ class App {
           records[i].flavorLabel,
           records[i].mode.name,
           records[i].type.name,
+          records[i].processorsShort,
           records[i].version,
           records[i].artifactsDeleted ? '-' : formatBytes(records[i].totalSize),
           records[i].status.code,
@@ -537,16 +539,16 @@ class App {
               : cell.startsWith('profile')
                   ? st.yellow(cell)
                   : st.dim(cell);
-        case 8:
+        case 9:
           return switch (cell) {
             'published' => st.green(cell),
             'uploaded' => st.blue(cell),
             'failed' => st.red(cell),
             _ => st.dim(cell),
           };
-        case 9:
-          return cell == 'ready' ? st.green(cell) : st.yellow(cell);
         case 10:
+          return cell == 'ready' ? st.green(cell) : st.yellow(cell);
+        case 11:
           return cell == 'missing' ? st.red(cell) : st.magenta(cell);
       }
       return cell;
@@ -554,7 +556,8 @@ class App {
   }
 
   String _label(BuildRecord r) =>
-      '${r.appName} ${r.flavorLabel} ${r.mode.name} ${r.type.name} ${r.version}';
+      '${r.appName} ${r.flavorLabel} ${r.mode.name} ${r.type.name} ${r.version}'
+      '${r.processorsShort == '-' ? '' : ' (${r.processorsShort})'}';
 
   String _hint(BuildRecord r) =>
       '${_when(r)}  ${r.status.code}  ${r.conditionShort}';
@@ -613,6 +616,7 @@ class App {
           '${r.appName}${r.packageName == null ? '' : ' (${r.packageName})'}')
       ..kv('Flavor', r.flavorLabel)
       ..kv('Mode / type', '${r.mode.name} / ${r.type.name}')
+      ..kv('Processors', r.processorsShort)
       ..kv('Version', r.version)
       ..kv('Built', '${r.createdAt.toLocal()}')
       ..kv('Folder', ledger.resolve(r.outputDir))

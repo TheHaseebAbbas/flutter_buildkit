@@ -480,6 +480,20 @@ class BuildRecord {
   String get conditionShort =>
       isFailed ? 'failed' : (artifactsDeleted ? 'files deleted' : 'ready');
 
+  /// The processors of the files for tables: `arm64`, `all`, or `all, split`
+  /// for a file each; `-` when unknown.
+  String get processorsShort {
+    final folders = {for (final a in artifacts) ...a.abis};
+    if (folders.isEmpty) return '-';
+    final names = Abi.values.every((a) => folders.contains(a.folder))
+        ? 'all'
+        : [
+            for (final f in folders)
+              Abi.values.where((a) => a.folder == f).firstOrNull?.name ?? f,
+          ].join(', ');
+    return artifacts.length > 1 ? '$names, split' : names;
+  }
+
   /// Short [symbolsStatus] for tables: `-`, `stored` or the tools sent to.
   String get symbolsShort {
     if (isFailed) return '-';

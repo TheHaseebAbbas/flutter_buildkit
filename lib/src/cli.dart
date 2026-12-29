@@ -379,6 +379,7 @@ class Cli {
             'Flavor',
             'Mode',
             'Type',
+            'Processors',
             'Version',
             'Size',
             'Status',
@@ -390,6 +391,7 @@ class Cli {
                 r.flavorLabel,
                 r.mode.name,
                 r.type.name,
+                r.processorsShort,
                 r.version,
                 r.artifactsDeleted || r.isFailed
                     ? '-'
