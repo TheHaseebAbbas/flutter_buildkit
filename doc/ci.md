@@ -10,6 +10,7 @@ text (or JSON with `--json`) and returns a stable exit code. Global options
 | `build <profile...>` | Builds named profiles from the config; the options above override them. |
 | `version <major\|minor\|patch\|build\|1.2.0+7>` | Raises the version in `pubspec.yaml`; the code always goes up. `--commit` commits it and `--tag` also tags it `v1.2.0`; both refuse when other files have changes. Never pushes. |
 | `publish <id\|latest> --track internal` | Uploads the AAB through the Play API. `--release-status` (default from the config, `draft`), `--fraction`, `--notes`, `--notes-file`. The track is read first; a staged or halted rollout on it is not dropped unless you pass `--replace-existing`. `--mark-only` just records the upload. The `production` track needs `--yes`. |
+| `publish <id\|latest> --to github` | Creates a draft GitHub release with the files, `SHA256SUMS` and the update file; `--yes` publishes it at once. An existing release is refused. |
 | `mark <id...> [--clear]` | Marks builds as published in the ledger (or clears the mark). |
 | `symbols <id\|latest> --to crashlytics,sentry` | Uploads debug symbols. Defaults to the tools enabled in the config. |
 | `trace <id\|latest\|auto> --file crash.txt` | De-obfuscates a stack trace (stdin when no file). `auto` finds the build by the `build_id` in the text, for each crash when there are several. With an id, a crash of another build is refused unless you add `--force`. `--kind`, `--save`. |

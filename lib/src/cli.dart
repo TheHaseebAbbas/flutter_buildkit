@@ -18,6 +18,7 @@ import 'services/doctor.dart';
 import 'services/maintenance.dart';
 import 'services/crash_log.dart';
 import 'services/flutter_builder.dart';
+import 'services/github_publisher.dart';
 import 'services/play_publisher.dart';
 import 'services/pre_build.dart';
 import 'services/process_runner.dart';
@@ -147,7 +148,8 @@ void addCommandOptions(ArgParser parser) {
     ..addFlag('clear',
         negatable: false, help: 'mark: clear the published mark.')
     ..addMultiOption('to',
-        help: 'symbols: crashlytics, sentry (default: the enabled ones).',
+        help: 'symbols: crashlytics, sentry (default: the enabled ones). '
+            'publish: play (default) or github.',
         splitCommas: true)
     ..addOption('file', help: 'trace: stack trace file (default: stdin).')
     ..addOption('kind', help: 'trace: dart, java or native (default: detect).')
@@ -633,6 +635,14 @@ class Cli {
       throw _Usage('${r.id} is ${r.status.code}; it cannot be published.');
     }
     final config = _config;
+    switch (a['to'] as List<String>) {
+      case [] || ['play']:
+        break;
+      case ['github']:
+        return _publishToGitHub(a, r);
+      case _:
+        throw _Usage('publish --to takes play or github.');
+    }
     final track = (a['track'] as String?) ?? config.play.defaultTrack;
     final status =
         (a['release-status'] as String?) ?? config.play.defaultReleaseStatus;
@@ -658,12 +668,7 @@ class Cli {
     if (track == 'production' && !(a['yes'] as bool)) {
       throw _Usage('Publishing to the production track needs --yes.');
     }
-    var notes = a['notes'] as String?;
-    if (a['notes-file'] case final String path) {
-      final file = File(path);
-      if (!file.existsSync()) throw _Usage('Notes file not found: $path');
-      notes = file.readAsStringSync();
-    }
+    final notes = _notes(a);
     try {
       final updated = await PlayPublisher(
               config: config, ledger: ledger, log: (l) => _log(l))
@@ -687,6 +692,38 @@ class Cli {
   }
 
   void _log(String line) => (_json ? err : out).writeln(line);
+
+  Future<int> _publishToGitHub(ArgResults a, BuildRecord r) async {
+    final draft = !(a['yes'] as bool);
+    final typed = _notes(a);
+    try {
+      final updated = await GitHubPublisher(
+              config: _config, ledger: ledger, runner: runner, log: _log)
+          .publish(r,
+              draft: draft,
+              notes: typed == null
+                  ? releaseNotes(_config, r.versionName)
+                  : {'en': typed});
+      _json
+          ? _emit(updated.toJson())
+          : out.writeln('${r.id}: ${draft ? 'draft' : 'published'} at '
+              '${updated.githubUrl}'
+              '${draft ? '\nPublish it there, then run "mark ${r.id}".' : ''}');
+      return ExitCodes.ok;
+    } on GitHubException catch (e) {
+      err.writeln('GitHub: $e');
+      return ExitCodes.uploadFailed;
+    }
+  }
+
+  static String? _notes(ArgResults a) {
+    if (a['notes-file'] case final String path) {
+      final file = File(path);
+      if (!file.existsSync()) throw _Usage('Notes file not found: $path');
+      return file.readAsStringSync();
+    }
+    return a['notes'] as String?;
+  }
 
   Future<int> _symbols(ArgResults a, List<String> rest) async {
     final r = _pick(rest).single;

@@ -15,6 +15,10 @@
   outside the project. `config` prints only `set (N chars)` for secrets. The
   Sentry token reaches `sentry-cli` through its environment, never on the
   command line.
+* **GitHub Releases** go through `gh` and its own sign-in; this package never
+  sees a token. Only built files, checksums and the update file are uploaded,
+  never symbols, mappings or the map of hidden names. Releases are drafts
+  unless you pass `--yes`.
 * **What is sent where.** Google Play: the AAB, the R8 mapping (if enabled)
   and release notes, using the service account. Crashlytics and Sentry: the
   symbol files of the chosen build, through their own CLIs. Nothing else

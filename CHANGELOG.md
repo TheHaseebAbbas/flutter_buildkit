@@ -52,6 +52,11 @@ Releases:
 - `changelogs` names a changelog for each language; `publish` takes the notes from
   the section of the version. A missing section is an error, and so are notes
   over Google Play's 500 characters.
+- `publish <id> --to github` creates a GitHub release through the `gh` command
+  line tool: a draft, or a real one with `--yes`. It uploads the built files,
+  `SHA256SUMS` and, with `github.update_file`, an `update.json` that an app can
+  read to find new versions of itself (`doc/update-file.md`). Symbols are never
+  uploaded.
 
 ## 0.2.2 - 2026-10-06
 

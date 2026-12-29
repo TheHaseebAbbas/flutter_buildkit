@@ -250,6 +250,62 @@ class SentryConfig {
   final String? url;
 }
 
+/// GitHub Releases settings (`github`).
+class GitHubConfig {
+  /// Creates the settings.
+  const GitHubConfig({
+    this.repo,
+    this.tag = 'v{versionName}',
+    this.updateFile,
+    this.cli = const ['gh'],
+  });
+
+  /// Repository that gets the releases, `owner/name`. It may be another than
+  /// the one with the code.
+  final String? repo;
+
+  /// Tag of a release; may use `{versionName}`, `{versionCode}`, `{flavor}`
+  /// and `{profile}`.
+  final String tag;
+
+  /// Name of the update file to upload, or null for none.
+  final String? updateFile;
+
+  /// Command that runs the GitHub CLI.
+  final List<String> cli;
+
+  /// Reads the settings from the YAML map [y].
+  factory GitHubConfig.fromYaml(Map<Object?, Object?> y) {
+    final repo = y['repo'] as String?;
+    if (repo != null && !RegExp(r'^[\w.-]+/[\w.-]+$').hasMatch(repo)) {
+      throw ConfigException('github.repo must look like owner/name.');
+    }
+    final tag = y['tag'] as String? ?? 'v{versionName}';
+    final bare = tag.replaceAll(
+        RegExp(r'\{(versionName|versionCode|flavor|profile)\}'), 'x');
+    if (!RegExp(r'^[A-Za-z0-9][A-Za-z0-9._-]*$').hasMatch(bare)) {
+      throw ConfigException('github.tag may hold letters, digits, ".", "-", '
+          '"_" and {versionName}, {versionCode}, {flavor}, {profile}.');
+    }
+    final update = y['update_file'];
+    if (update is String &&
+        !RegExp(r'^[A-Za-z0-9._-]+\.json$').hasMatch(update)) {
+      throw ConfigException('github.update_file must be true, false or a name '
+          'such as update.json.');
+    }
+    return GitHubConfig(
+      repo: repo,
+      tag: tag,
+      updateFile: switch (update) {
+        null || false => null,
+        true => 'update.json',
+        _ => '$update',
+      },
+      cli: AppConfig._command(y['cli'], const ['gh']),
+    );
+  }
+}
+
 /// Settings for one Flutter project, read from `flutter_buildkit.yaml`
 /// in the project root, with secrets taken from environment variables.
 class AppConfig {
@@ -278,6 +334,7 @@ class AppConfig {
     this.knownClasses = const [],
     this.buildIdPattern,
     this.changelogs = const {},
+    this.github = const GitHubConfig(),
     this.play = const PlayConfig(),
     this.crashlytics = const CrashlyticsConfig(),
     this.sentry = const SentryConfig(),
@@ -392,6 +449,9 @@ class AppConfig {
   /// The checks for a build of [profile]: the profile's over the config's.
   Map<ReleaseCheck, CheckMode> checksFor(String? profile) =>
       {...checks, ...?profiles[profile]?.checks};
+
+  /// GitHub Releases settings (`github`).
+  final GitHubConfig github;
 
   /// Google Play settings (`play`).
   final PlayConfig play;
@@ -508,6 +568,7 @@ class AppConfig {
     'flutter': ['flutter'],
     'crashlytics.cli': ['crashlytics', 'cli'],
     'sentry.cli': ['sentry', 'cli'],
+    'github.cli': ['github', 'cli'],
     'android.retrace': ['android', 'retrace'],
     'android.ndk_stack': ['android', 'ndk_stack'],
   };
@@ -576,6 +637,7 @@ class AppConfig {
           knownClasses: c.knownClasses,
           buildIdPattern: c.buildIdPattern,
           changelogs: c.changelogs,
+          github: c.github,
           play: c.play,
           crashlytics: c.crashlytics,
           sentry: c.sentry,
@@ -657,6 +719,7 @@ class AppConfig {
         for (final e in _map(y['changelogs']).entries) '${e.key}': '${e.value}',
       },
       buildIdPattern: _pattern(_map(y['trace'])['build_id_pattern']),
+      github: GitHubConfig.fromYaml(_map(y['github'])),
       play: PlayConfig(
         serviceAccountJson: expand(env['PLAY_SERVICE_ACCOUNT_JSON'] ??
             playY['service_account_json'] as String?),
@@ -833,6 +896,9 @@ class AppConfig {
       'play.default_track': play.defaultTrack,
       'play.default_release_status': play.defaultReleaseStatus,
       'play.upload_mapping': '${play.uploadMapping}',
+      'github.repo': github.repo ?? '(not set)',
+      'github.tag': github.tag,
+      'github.update_file': github.updateFile ?? '(none)',
       'crashlytics.enabled': '${crashlytics.enabled}',
       'crashlytics.cli': crashlytics.cli.join(' '),
       'sentry.enabled': '${sentry.enabled}',
@@ -1001,6 +1067,12 @@ play:
   default_track: internal          # internal, alpha, beta, production
   default_release_status: draft    # draft, completed, inProgress
   upload_mapping: true
+
+# GitHub Releases, through the GitHub CLI and its sign-in ("gh auth login").
+# github:
+#   repo: my-name/my-app       # may be another repository than the code's
+#   tag: "v{versionName}"
+#   update_file: true          # update.json, so the app can find new versions
 
 crashlytics:
   enabled: true

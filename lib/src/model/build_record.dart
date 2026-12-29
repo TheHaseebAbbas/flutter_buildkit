@@ -207,6 +207,7 @@ class BuildEvent {
       'build_failed' => 'build failed$n',
       'rejected' => 'built, but rejected by a check$n',
       'uploaded' => 'uploaded to Google Play$n',
+      'github_release' => 'GitHub release$n',
       'published' => 'marked published',
       'unpublished' => 'unmarked as published',
       'symbols_uploaded' => 'debug symbols uploaded$n',
@@ -258,6 +259,7 @@ class BuildRecord {
     this.durationMs,
     this.publishedAt,
     this.play,
+    this.githubUrl,
     this.symbolUploads = const {},
     this.preBuild = const [],
     this.artifactsDeletedAt,
@@ -340,6 +342,9 @@ class BuildRecord {
   /// Google Play upload details; null if never uploaded.
   final PlayUpload? play;
 
+  /// Page of its GitHub release, which may be a draft; null if there is none.
+  final String? githubUrl;
+
   /// Tool name ([SymbolTargets]) to upload time.
   final Map<String, DateTime> symbolUploads;
 
@@ -402,13 +407,14 @@ class BuildRecord {
   /// Published or uploaded to Google Play. A released build keeps its
   /// ledger entry, debug symbols and mappings forever, so crashes from the
   /// field can still be traced; only its APK/AAB/IPA files may be deleted.
-  bool get isReleased => isPublished || isOnPlay;
+  bool get isReleased => isPublished || isOnPlay || githubUrl != null;
 
   /// Whether a delete keeps this build's symbols and row, by the rules in
   /// [retainOn]: `published` (marked published), `play` (any Play upload) or
   /// the name of a Play track the build was uploaded to.
   bool isRetainedBy(Set<String> retainOn) =>
-      (isPublished && retainOn.contains('published')) ||
+      // A draft on GitHub can be published there without this tool.
+      ((isPublished || githubUrl != null) && retainOn.contains('published')) ||
       (isOnPlay &&
           (retainOn.contains('play') || retainOn.contains(play!.track)));
 
@@ -427,7 +433,9 @@ class BuildRecord {
           ? BuildStatus.rejected
           : isPublished
               ? BuildStatus.published
-              : (isOnPlay ? BuildStatus.uploaded : BuildStatus.built);
+              : (isOnPlay || githubUrl != null
+                  ? BuildStatus.uploaded
+                  : BuildStatus.built);
 
   /// [status] in words, e.g. `published (Play internal, completed)`.
   String get statusLabel {
@@ -439,7 +447,8 @@ class BuildRecord {
       BuildStatus.rejected => 'rejected (${rejections.join('; ')})',
       BuildStatus.published =>
         onPlay.isEmpty ? 'published' : 'published ($onPlay)',
-      BuildStatus.uploaded => 'uploaded to $onPlay',
+      BuildStatus.uploaded =>
+        onPlay.isEmpty ? 'on GitHub' : 'uploaded to $onPlay',
       BuildStatus.built => 'built, not released',
     };
   }
@@ -518,6 +527,7 @@ class BuildRecord {
     bool clearPublished = false,
     PlayUpload? play,
     bool clearPlay = false,
+    String? githubUrl,
     Map<String, DateTime>? symbolUploads,
     DateTime? artifactsDeletedAt,
     bool clearSymbols = false,
@@ -530,6 +540,8 @@ class BuildRecord {
       if (publishedAt != null && this.publishedAt == null)
         BuildEvent(publishedAt, 'published'),
       if (play != null) BuildEvent(play.uploadedAt, 'uploaded', play.eventNote),
+      if (githubUrl != null && githubUrl != this.githubUrl)
+        BuildEvent(now, 'github_release', githubUrl),
       if (symbolUploads != null)
         for (final e in symbolUploads.entries)
           if (!this.symbolUploads.containsKey(e.key) ||
@@ -564,6 +576,7 @@ class BuildRecord {
       durationMs: durationMs,
       publishedAt: clearPublished ? null : (publishedAt ?? this.publishedAt),
       play: clearPlay ? null : (play ?? this.play),
+      githubUrl: githubUrl ?? this.githubUrl,
       symbolUploads: symbolUploads ?? this.symbolUploads,
       preBuild: preBuild,
       artifactsDeletedAt: artifactsDeletedAt ?? this.artifactsDeletedAt,
@@ -611,6 +624,7 @@ class BuildRecord {
         if (publishedAt != null)
           'publishedAt': publishedAt!.toUtc().toIso8601String(),
         if (play != null) 'play': play!.toJson(),
+        if (githubUrl != null) 'githubUrl': githubUrl,
         // Always written: its presence marks the newer format.
         'symbolUploads': {
           for (final e in symbolUploads.entries)
@@ -670,6 +684,7 @@ class BuildRecord {
       play: play == null
           ? null
           : PlayUpload.fromJson(play.cast<String, Object?>()),
+      githubUrl: json['githubUrl'] as String?,
       symbolUploads: {
         for (final e in symbols.entries)
           e.key: DateTime.parse(e.value! as String),

@@ -13,7 +13,9 @@ import 'model/build_record.dart';
 import 'services/build_manager.dart';
 import 'services/crash_log.dart';
 import 'services/doctor.dart';
+import 'release_notes.dart';
 import 'services/flutter_builder.dart';
+import 'services/github_publisher.dart';
 import 'services/maintenance.dart';
 import 'services/play_publisher.dart';
 import 'services/pre_build.dart';
@@ -21,6 +23,7 @@ import 'services/process_runner.dart';
 import 'services/symbol_uploader.dart';
 import 'services/symbolicator.dart';
 import 'ui/console.dart';
+import 'versioning.dart';
 import 'ui/launch_screen.dart';
 import 'ui/settings_screen.dart';
 import 'ui/table.dart';
@@ -122,6 +125,7 @@ class App {
           'VS Code launch.json',
           'Check setup (doctor)',
           'Check ledger against disk',
+          'Publish to GitHub Releases',
         ],
         hints: [
           'APK / AAB / IPA, many flavors at once',
@@ -138,6 +142,7 @@ class App {
           'run configs per flavor, entry point and mode',
           'Flutter, JDK, Android SDK, CLIs, Play key, disk',
           'missing or changed files, orphan folders',
+          'files, checksums and update file; a draft unless you say so',
         ],
         backLabel: 'Quit',
       );
@@ -172,11 +177,15 @@ class App {
             await _doctor();
           case 13:
             await _verify();
+          case 14:
+            await _gitHub();
         }
       } on Object catch (e) {
         if (e is! BuildException &&
             e is! PreBuildException &&
             e is! PlayException &&
+            e is! GitHubException &&
+            e is! VersionException &&
             e is! SymbolUploadException &&
             e is! TraceException &&
             e is! LedgerException &&
@@ -756,6 +765,30 @@ class App {
     }
     await publisher.markUploaded(r, track: track);
     console.success('Marked as uploaded to the $track track.');
+  }
+
+  Future<void> _gitHub() async {
+    final repo = config.github.repo;
+    if (repo == null) {
+      console.out('Set github.repo in the config first.');
+      return;
+    }
+    final r = await _pickOne('Publish which build to $repo?',
+        where: (r) =>
+            r.isUsable && r.mode == BuildMode.release && !r.artifactsDeleted);
+    if (r == null) return;
+    final how = await console.choose(
+        'How?', ['Draft (publish it on GitHub)', 'Publish now, for everyone'],
+        defaultIndex: 0, backLabel: 'Cancel');
+    if (how == null) return;
+    if (how == 1 && !await console.confirm('Publish ${r.version} to $repo?')) {
+      return;
+    }
+    final updated =
+        await GitHubPublisher(config: config, ledger: ledger, log: console.out)
+            .publish(r,
+                draft: how == 0, notes: releaseNotes(config, r.versionName));
+    console.success('${updated.githubUrl}');
   }
 
   Future<void> _symbols() async {

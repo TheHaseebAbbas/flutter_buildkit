@@ -65,6 +65,7 @@ class LedgerExporter {
     'failure_exit_code',
     'play_edit_id',
     'profile',
+    'github_url',
   ];
 
   /// Renders [records] in the given [format].
@@ -149,6 +150,7 @@ class LedgerExporter {
       r.failure?.exitCode.toString() ?? '',
       r.play?.editId ?? '',
       r.profile ?? '',
+      r.githubUrl ?? '',
     ];
   }
 

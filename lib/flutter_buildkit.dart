@@ -48,6 +48,7 @@ export 'src/services/build_inspector.dart';
 export 'src/services/build_manager.dart';
 export 'src/services/crash_log.dart';
 export 'src/services/doctor.dart';
+export 'src/services/github_publisher.dart';
 export 'src/services/maintenance.dart';
 export 'src/services/flutter_builder.dart';
 export 'src/services/play_publisher.dart';

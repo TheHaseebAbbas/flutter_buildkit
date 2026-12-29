@@ -48,6 +48,10 @@ line options win for their own settings.
 | `play.default_track` | `internal` | `internal`, `alpha`, `beta` or `production`. |
 | `play.default_release_status` | `draft` | `draft`, `completed` or `inProgress`. A draft is finished in Play Console, so a wrong pick never rolls out to users. |
 | `play.upload_mapping` | `true` | Attach the R8 mapping to the Play upload. |
+| `github.repo` | none | Repository for `publish --to github`, `owner/name`. It may be another one than the code's; it needs at least one commit. |
+| `github.tag` | `v{versionName}` | Tag; may use `{versionName}`, `{versionCode}`, `{flavor}`, `{profile}`. |
+| `github.update_file` | `false` | `true` uploads `update.json`, or give a name. See [The update file](update-file.md). |
+| `github.cli` | `gh` | GitHub CLI command; it uses its own sign-in. |
 | `crashlytics.enabled` | `true` | Offer Crashlytics for symbol upload. |
 | `crashlytics.cli` | `firebase` | Firebase CLI command. |
 | `sentry.enabled` | `true` | Offer Sentry for symbol upload. |
