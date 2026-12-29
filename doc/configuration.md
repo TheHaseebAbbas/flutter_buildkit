@@ -73,7 +73,7 @@ ways, name each of them:
 profiles:
   beta-staging:
     flavor: beta
-    type: apk                 # apk (default), aab, ipa
+    type: apk                 # apk (default), aab, ipa, web, windows, macos, linux
     mode: release             # default
     abis: [arm64]
     dart_define_file: config/staging.json

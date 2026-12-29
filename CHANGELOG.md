@@ -29,6 +29,9 @@ Builds:
   in the file, the kept symbols belong to it, names are hidden, and it is not
   debuggable. An error stops the build or gives it the new status `rejected`,
   which cannot be published. All are off unless you set them.
+- New types `web`, `windows`, `macos` and `linux`. The app folder is stored as one
+  zip. Desktop builds keep their Dart symbols; `flutter build web` has neither
+  flavors nor obfuscation.
 
 Crashes:
 

@@ -7,7 +7,19 @@ enum ArtifactType {
   aab('appbundle', 'aab', 'AAB (Android App Bundle, for Google Play)'),
 
   /// iOS archive.
-  ipa('ipa', 'ipa', 'IPA (iOS archive, macOS only)');
+  ipa('ipa', 'ipa', 'IPA (iOS archive, macOS only)'),
+
+  /// Web site, zipped.
+  web('web', 'zip', 'Web (zipped)'),
+
+  /// Windows app with its files, zipped.
+  windows('windows', 'zip', 'Windows (zipped, on Windows only)'),
+
+  /// macOS app bundle, zipped.
+  macos('macos', 'zip', 'macOS (zipped, on macOS only)'),
+
+  /// Linux app with its files, zipped.
+  linux('linux', 'zip', 'Linux (zipped, on Linux only)');
 
   const ArtifactType(this.flutterCommand, this.extension, this.label);
 
@@ -21,7 +33,28 @@ enum ArtifactType {
   final String label;
 
   /// Whether this artifact is built for Android (everything but [ipa]).
-  bool get isAndroid => this != ipa;
+  bool get isAndroid => this == apk || this == aab;
+
+  /// Whether Flutter writes a folder for it, which is stored as one zip.
+  bool get isFolder => extension == 'zip';
+
+  /// Name of its platform folder in a project.
+  String get platform => switch (this) {
+        apk || aab => 'android',
+        ipa => 'ios',
+        _ => name,
+      };
+
+  /// Why it cannot be built on [os] (`Platform.operatingSystem`), or null.
+  String? refusalOn(String os) {
+    final needed = switch (this) {
+      ipa || macos => 'macos',
+      windows => 'windows',
+      linux => 'linux',
+      _ => os,
+    };
+    return needed == os ? null : '${name.toUpperCase()} builds need $needed.';
+  }
 
   /// Finds a type by enum name or [flutterCommand].
   ///

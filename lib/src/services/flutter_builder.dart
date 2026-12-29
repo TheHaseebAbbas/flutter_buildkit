@@ -16,6 +16,7 @@ import 'build_inspector.dart';
 import 'crash_log.dart';
 import 'process_runner.dart';
 import 'release_checks.dart';
+import 'zip_folder.dart';
 
 /// Everything the user chose for one build.
 class BuildRequest {
@@ -87,8 +88,10 @@ class BuildRequest {
   /// Free-form note stored with the build in the ledger.
   final String? notes;
 
-  /// Obfuscation is only valid for profile and release builds.
-  bool get willObfuscate => obfuscate && mode.supportsObfuscation;
+  /// Obfuscation is only valid for profile and release builds, and Flutter has
+  /// none for the web, where release code is minified anyway.
+  bool get willObfuscate =>
+      obfuscate && mode.supportsObfuscation && type != ArtifactType.web;
 
   /// Short description for messages, e.g. `dev release apk`.
   String get label => profile == null
@@ -223,6 +226,13 @@ class FlutterBuilder {
   ///
   /// Returns the stored [BuildRecord]. Throws [BuildException] if the build fails.
   Future<BuildRecord> build(BuildRequest request) async {
+    if (request.type.refusalOn(Platform.operatingSystem) case final no?) {
+      throw BuildException(no);
+    }
+    if (request.type == ArtifactType.web && request.flavor != null) {
+      throw BuildException('flutter build web has no flavors; build it without '
+          'one and use dart_define_file for the differences.');
+    }
     final problems = _split(await _checks.before(request));
     if (problems.isNotEmpty) {
       throw BuildException('Not built: ${problems.join('; ')}.');
@@ -330,7 +340,9 @@ class FlutterBuilder {
 
     final List<File> outputs;
     try {
-      outputs = _findOutputs(request, before: before, logFile: logFile);
+      outputs = request.type.isFolder
+          ? [await _zipOutput(request, outDir, logFile)]
+          : _findOutputs(request, before: before, logFile: logFile);
     } on BuildException catch (e) {
       await fail(BuildFailure(0, e.message));
     }
@@ -345,10 +357,14 @@ class FlutterBuilder {
     final artifacts = <BuildArtifact>[];
     for (final source in outputs) {
       final name = _paths.artifactFileName(_naming(request, started),
-          suffix: outputs.length > 1 ? _abiSuffix(source.path) : null);
+          suffix: outputs.length > 1
+              ? _abiSuffix(source.path)
+              : (request.type.isFolder ? request.type.name : null));
       final dest = File(p.join(outDir, BuildPaths.artifactsFolder, name));
       await dest.parent.create(recursive: true);
-      await source.copy(dest.path);
+      request.type.isFolder
+          ? await source.rename(dest.path)
+          : await source.copy(dest.path);
       artifacts.add(BuildArtifact(
         path: ledger.relativize(dest.path),
         sizeBytes: await dest.length(),
@@ -479,7 +495,41 @@ class FlutterBuilder {
       ArtifactType.apk => [p.join(base, 'app', 'outputs', 'flutter-apk')],
       ArtifactType.aab => [p.join(base, 'app', 'outputs', 'bundle')],
       ArtifactType.ipa => [p.join(base, 'ios', 'ipa')],
+      _ => const [],
     };
+  }
+
+  /// Zips the app that Flutter reported in [logFile] into [outDir].
+  Future<File> _zipOutput(BuildRequest r, String outDir, String logFile) async {
+    String? built;
+    for (final line in File(logFile).readAsLinesSync()) {
+      built = RegExp(r'Built\s+(.+?)(?:\s+\([\d.]+\s*\w+\))?\.?\s*$')
+              .firstMatch(line)
+              ?.group(1) ??
+          built;
+    }
+    final path =
+        built == null ? null : p.normalize(p.absolute(project.dir, built));
+    // A program is reported by its file; the folder around it is the app.
+    final folder = path == null
+        ? null
+        : Directory(File(path).existsSync() ? p.dirname(path) : path);
+    if (folder == null || !folder.existsSync()) {
+      throw BuildException('flutter build succeeded but did not say where the '
+          '${r.type.name} app is.');
+    }
+    final zip = File(p.join(outDir, 'output.zip'));
+    if (r.type == ArtifactType.macos) {
+      final ditto = await runner
+          .run(['ditto', '-c', '-k', '--keepParent', folder.path, zip.path]);
+      if (ditto.exitCode != 0) {
+        throw BuildException('ditto could not zip ${folder.path}: '
+            '${'${ditto.stderr}'.trim()}');
+      }
+    } else {
+      await zipFolder(folder, zip);
+    }
+    return zip;
   }
 
   /// Path, modification time and size of every output-type file now in the

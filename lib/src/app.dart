@@ -283,7 +283,9 @@ class App {
     }
 
     final types = ArtifactType.values
-        .where((t) => t != ArtifactType.ipa || Platform.isMacOS)
+        .where((t) =>
+            t.refusalOn(Platform.operatingSystem) == null &&
+            (!t.isFolder || project.supports(t)))
         .toList();
     final typePicks = await console.chooseMany(
       'Outputs',

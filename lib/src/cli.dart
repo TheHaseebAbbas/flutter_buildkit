@@ -110,7 +110,9 @@ void addCommandOptions(ArgParser parser) {
         help: 'build: flavors to build ("none" for no flavor). '
             'list/export: filter.')
     ..addMultiOption('type',
-        help: 'build: apk, aab or ipa (default apk).', splitCommas: true)
+        help: 'build: apk, aab, ipa, web, windows, macos or linux '
+            '(default apk).',
+        splitCommas: true)
     ..addMultiOption('mode',
         help: 'build: release, profile or debug (default release).',
         splitCommas: true)
@@ -1000,8 +1002,10 @@ class Cli {
       }
     }
     if (requests.isEmpty) throw _Usage('Nothing to build.');
-    if (requests.any((r) => r.type == ArtifactType.ipa) && !Platform.isMacOS) {
-      throw _Usage('IPA builds need macOS.');
+    for (final r in requests) {
+      if (r.type.refusalOn(Platform.operatingSystem) case final no?) {
+        throw _Usage(no);
+      }
     }
     for (final w in versionCodeWarnings(ledger, project.appName, requests)) {
       err.writeln('Warning: $w');

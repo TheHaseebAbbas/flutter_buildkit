@@ -6,6 +6,7 @@ import 'package:yaml/yaml.dart';
 
 import 'dart_entries.dart';
 import 'launch_json.dart';
+import 'model/build_options.dart';
 
 /// `version: 1.2.3+45` from pubspec.yaml.
 class PubspecVersion {
@@ -86,6 +87,10 @@ class FlutterProject {
     final flutter = _pubspec()['flutter'];
     return flutter is Map && flutter['generate'] == true;
   }
+
+  /// Whether the project has the platform folder that [type] needs.
+  bool supports(ArtifactType type) =>
+      Directory(p.join(dir, type.platform)).existsSync();
 
   /// The pubspec `name`, or the directory name when it has none.
   String get appName => (_pubspec()['name'] as String?) ?? p.basename(dir);
