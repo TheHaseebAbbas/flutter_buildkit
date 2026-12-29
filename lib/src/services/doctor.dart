@@ -266,8 +266,11 @@ class Doctor {
 
   DoctorCheck _outputDir() {
     final dir = Directory(config.outputRoot);
+    if (!dir.existsSync()) {
+      return DoctorCheck('output folder', CheckLevel.ok,
+          '${dir.path} (the first build creates it)');
+    }
     try {
-      dir.createSync(recursive: true);
       final probe = File(p.join(dir.path, '.fbk_write_test'))
         ..writeAsStringSync('x');
       probe.deleteSync();

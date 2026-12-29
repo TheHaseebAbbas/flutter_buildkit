@@ -11,6 +11,7 @@
 - App ids and suffixes that Gradle keeps in a variable are found.
 - The warning about a used version code compares builds of the same
   application id, not of every flavor. The menu shows it before "Start?".
+- `doctor` no longer creates the output folder.
 
 ## 0.2.2 - 2026-10-06
 

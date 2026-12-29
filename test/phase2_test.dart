@@ -479,6 +479,7 @@ play:
       expect(level('flutter'), CheckLevel.fail);
       expect(level('play key'), CheckLevel.fail);
       expect(level('output folder'), CheckLevel.ok);
+      expect(Directory(config.outputRoot).existsSync(), isFalse);
       expect(level('android sdk'), CheckLevel.warn);
     });
   });
