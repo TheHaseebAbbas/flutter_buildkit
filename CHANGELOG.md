@@ -15,6 +15,7 @@ What you may have to change:
 
 Fixes:
 
+- Works with `googleapis` 18 and 19.
 - The Android `mapping.txt` is no longer lost when Gradle did not write it
   again because the Android code had not changed. It is matched to the APK or
   AAB by its R8 id, not by its date, and a file of another build is refused
