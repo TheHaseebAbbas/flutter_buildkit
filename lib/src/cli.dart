@@ -830,7 +830,7 @@ class Cli {
     try {
       final result =
           await symbolicator.trace(r, expandAddresses(text), kind: kind);
-      final output = showNames(result.output, hiddenNames(ledger, r));
+      final output = showBuildNames(ledger, r, result.output);
       if (a['save'] case final String path) {
         await File(path).writeAsString('$output\n');
       }

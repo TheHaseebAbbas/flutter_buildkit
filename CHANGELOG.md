@@ -1,3 +1,13 @@
+## 1.0.1 - 2026-12-29
+
+- Builds take far less room (148 MB instead of 566 MB for the symbols of one app for
+  three processors): Flutter's own `libflutter.so`, some 150 MB for each
+  processor, is kept without its debug information when Gradle made such a copy.
+  Native crashes still show the names of its functions, but no longer its source
+  lines. Your own native libraries are kept complete, as before.
+- In a build for several processors, a hidden name in quotes is marked as a guess
+  too: there is one map of names, and it may be of another processor.
+
 ## 1.0.0 - 2026-12-29
 
 The settings, the ledger, the commands and the Dart API are stable from here:

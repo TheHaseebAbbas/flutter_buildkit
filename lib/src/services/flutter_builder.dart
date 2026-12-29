@@ -706,12 +706,31 @@ class FlutterBuilder {
         if (entity is Directory &&
             p.split(entity.path).reversed.take(2).toList().join('/') ==
                 'lib/out') {
-          await copyDirectory(entity,
-              Directory(p.join(outDir, BuildPaths.symbolsFolder, 'native')));
+          final dest =
+              Directory(p.join(outDir, BuildPaths.symbolsFolder, 'native'));
+          await copyDirectory(entity, dest);
+          dest
+              .listSync()
+              .whereType<Directory>()
+              .forEach((abi) => _shrinkEngine(abi, variant));
         }
       }
     }
     return mappingFile;
+  }
+
+  /// Replaces Flutter's own library in [abi] by Gradle's copy without debug
+  /// information, which is 150 MB for each processor. The names of its
+  /// functions stay. Left as it is when there is no copy of this very library.
+  void _shrinkEngine(Directory abi, String variant) {
+    final lib = File(p.join(abi.path, 'libflutter.so'));
+    if (!lib.existsSync()) return;
+    final small = zipEntry(
+        File(p.join(project.dir, 'build', 'app', 'outputs',
+            'native-debug-symbols', variant, 'native-debug-symbols.zip')),
+        '${p.basename(abi.path)}/libflutter.so.sym');
+    final id = small == null ? null : elfBuildId(small);
+    if (id != null && id == readElfBuildId(lib)) lib.writeAsBytesSync(small!);
   }
 
   /// Whether [mapping] was made with [artifact]. Gradle leaves the file as it

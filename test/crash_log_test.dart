@@ -87,7 +87,10 @@ the end''';
     expect(result.text, contains('app.one.symbols'));
     expect(result.text, contains('app.two.symbols'));
     expect(result.text, contains('StateError (a guess, from xy): it broke'));
-    expect(result.text, contains("Instance of 'Cart' and type 'int'"));
+    // Two processors share one map of names, so no name is sure.
+    expect(result.text,
+        contains("Instance of 'Cart' (a guess, from zz) and type 'int'"));
+    expect(showNames("type 'zz'", {'zz': 'Cart'}), "type 'Cart'");
     expect(result.problems.single, contains('cccccccc'));
     expect(result.text, contains('#0 0x78\nthe end\n(no symbols'));
     expect(runner.inputs.first,
