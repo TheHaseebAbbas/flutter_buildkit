@@ -117,6 +117,10 @@ void main() {
       write('lib/admin/main.dart', 'void main() => runApp(A());');
       write('lib/legacy/legacy_main.dart', 'void main() {}');
       write('lib/util.dart', 'void helper() {}');
+      write(
+          'lib/bar.dart',
+          'build() {\n    Widget main(int a) => A();\n'
+              '  main(1);\n  void main() {}\n}');
       write('lib/app.g.dart', 'void main() {}');
       write('test/main_test.dart', 'void main() {}');
       write('tool/main_tool.dart', 'void main() {}');

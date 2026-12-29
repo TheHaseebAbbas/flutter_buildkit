@@ -7,6 +7,7 @@
 - `trace` no longer uses a build only because the version matches when the
   crash names a build id that build does not have. `trace auto` also warns when
   the id cannot be checked.
+- A local function called `main` is no longer taken for an entry point.
 
 ## 0.2.2 - 2026-10-06
 
