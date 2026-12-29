@@ -181,6 +181,61 @@ android {
                 RegExp(r'^flutter_buildkit\.yaml$', multiLine: true)))));
   });
 
+  group('the wizard', () {
+    Future<(String?, String)> wizard(List<String> input,
+        {String? config}) async {
+      write('pubspec.yaml', 'name: demo\nversion: 1.0.0+1\n');
+      final out = StringBuffer();
+      final saved = await SettingsScreen(
+          console: Console(
+              mode: UiMode.plain,
+              readLine: () => input.isEmpty ? null : input.removeAt(0),
+              write: out.write),
+          project: FlutterProject(tmp.path),
+          configFile: config,
+          env: const {}).autoConfigure();
+      return (saved, '$out');
+    }
+
+    final file = 'flutter_buildkit.yaml';
+    bool written() => File(p.join(tmp.path, file)).existsSync();
+
+    test('names its four steps', () async {
+      final (saved, out) = await wizard(['', 'y', 'n', 'n']);
+      expect(saved, isNotNull);
+      for (var i = 1; i <= 4; i++) {
+        expect(out, contains('Step $i of 4'));
+      }
+    });
+
+    test('writes nothing when cancelled', () async {
+      for (final input in [
+        <String>[], // the first step
+        ['', 'n'], // saving
+      ]) {
+        final (saved, out) = await wizard(input);
+        expect(saved, isNull);
+        expect(written(), isFalse);
+        expect(out, contains('Nothing was written'));
+      }
+    });
+
+    test('writes the defaults when nothing is ticked', () async {
+      final (saved, _) = await wizard(['none', 'y', 'n', 'n']);
+      expect(saved, isNotNull);
+      expect(File(p.join(tmp.path, file)).readAsStringSync(),
+          ConfigEditor.template().text);
+    });
+
+    test('keeps an existing file when nothing is ticked', () async {
+      write(file, 'output_dir: out  # mine\n');
+      final (saved, _) = await wizard(['none'], config: p.join(tmp.path, file));
+      expect(saved, isNull);
+      expect(File(p.join(tmp.path, file)).readAsStringSync(),
+          'output_dir: out  # mine\n');
+    });
+  });
+
   test('an existing value is not overwritten unless ticked', () async {
     write('pubspec.yaml', 'name: demo\nversion: 1.0.0+1\n');
     write('flutter_buildkit.yaml', 'output_layout: flat\n');

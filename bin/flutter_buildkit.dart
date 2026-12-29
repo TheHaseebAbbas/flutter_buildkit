@@ -4,6 +4,7 @@ import 'package:args/args.dart';
 import 'package:flutter_buildkit/flutter_buildkit.dart';
 import 'package:flutter_buildkit/src/app.dart';
 import 'package:flutter_buildkit/src/ui/console.dart';
+import 'package:flutter_buildkit/src/ui/settings_screen.dart';
 import 'package:flutter_buildkit/src/ui/windows_console.dart';
 import 'package:path/path.dart' as p;
 
@@ -14,8 +15,8 @@ Usage: flutter_buildkit [options] [command]
 
 Commands:
   (none)   Open the interactive menu.
-  init     Write a starter flutter_buildkit.yaml in the project.
-  autoconfig Read the project and write flutter_buildkit.yaml from it.
+  init     Set the project up: read it and write flutter_buildkit.yaml, step by
+           step. Without a terminal it asks nothing and takes what it finds.
   vscode   Add run configurations to .vscode/launch.json.
   settings Edit flutter_buildkit.yaml interactively, with previews.
   config   Show the settings in effect (secrets masked).
@@ -137,18 +138,6 @@ Future<int> _run(ArgResults args, ArgParser parser) async {
   }
   final project = FlutterProject(projectDir);
 
-  if (command == 'init') {
-    final target = File(p.join(projectDir, AppConfig.fileNames.first));
-    if (target.existsSync()) {
-      stderr.writeln('${target.path} already exists.');
-      return ExitCodes.cantCreate;
-    }
-    target.writeAsStringSync(AppConfig.template);
-    stdout.writeln(
-        'Wrote ${target.path}. Add it to .gitignore if it holds secrets.');
-    return 0;
-  }
-
   if (!project.isFlutterProject) {
     // list, export, mark and delete only need the ledger.
     const ledgerOnly = {'list', 'export', 'mark', 'delete', 'verify', 'prune'};
@@ -165,6 +154,26 @@ Future<int> _run(ArgResults args, ArgParser parser) async {
         'project or pass --project (list, export, mark, delete, verify and prune also work '
         'with just --ledger).');
     return ExitCodes.noProject;
+  }
+
+  // `autoconfig` is the former name of the wizard.
+  final setUp = command == 'init' || command == 'autoconfig';
+  if (setUp && !stdin.hasTerminal && _ui(args) != UiMode.plain) {
+    for (final name in [
+      if (args['config'] case final String path) path,
+      ...AppConfig.fileNames.map((n) => p.join(projectDir, n)),
+    ]) {
+      if (File(name).existsSync()) {
+        stderr.writeln('$name already exists.');
+        return ExitCodes.cantCreate;
+      }
+    }
+    final saved = await SettingsScreen(
+            console: Console(mode: UiMode.plain),
+            project: project,
+            configFile: args['config'] as String?)
+        .setUpWithoutAsking();
+    return saved == null ? ExitCodes.cantCreate : 0;
   }
 
   try {
@@ -190,7 +199,7 @@ Future<int> _run(ArgResults args, ArgParser parser) async {
                 console: Console(mode: _ui(args)),
                 ledgerOverride: args['ledger'] as String?)
             .run();
-      case 'autoconfig':
+      case 'init' || 'autoconfig':
         await App(
                 project: project,
                 config: config,
@@ -251,7 +260,7 @@ Future<int> _run(ArgResults args, ArgParser parser) async {
   }
 }
 
-const _interactive = {null, 'settings', 'autoconfig', 'vscode'};
+const _interactive = {null, 'init', 'settings', 'autoconfig', 'vscode'};
 
 UiMode _ui(ArgResults args) =>
     UiMode.parse(args['ui'] as String? ?? Platform.environment['FBK_UI']);
