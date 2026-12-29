@@ -149,10 +149,18 @@ class Ledger {
 
   /// Highest version code recorded for [appName] (failed builds ignored), or
   /// null when there is none. Used to warn before building a lower number.
-  int? highestVersionCode(String appName) {
+  ///
+  /// Rows of another application id do not count. Where an id is not known,
+  /// the rows of the same [flavor] do.
+  int? highestVersionCode(String appName,
+      {String? packageName, String? flavor}) {
     int? best;
     for (final r in _records) {
-      if (r.appName != appName || r.isFailed) continue;
+      if (r.isFailed) continue;
+      final same = packageName != null && r.packageName != null
+          ? r.packageName == packageName
+          : r.appName == appName && r.flavor == flavor;
+      if (!same) continue;
       if (best == null || r.versionCode > best) best = r.versionCode;
     }
     return best;

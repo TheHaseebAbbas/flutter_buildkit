@@ -230,6 +230,34 @@ void main() {
       expect(ledger.records.single.versionCode, 9);
     });
 
+    test('a used version code is reported per app, once', () async {
+      File(p.join(tmp.path, 'android/app/build.gradle'))
+        ..createSync(recursive: true)
+        ..writeAsStringSync('''
+defaultConfig { applicationId "com.demo" }
+productFlavors { dev { applicationIdSuffix ".dev" }
+prod { } }''');
+      await ledger.add(rec('20261001-a', flavor: 'prod')); // com.demo, code 1
+      Future<void> build(String flavor) => run([
+            'build',
+            '--flavor',
+            flavor,
+            '--type',
+            'aab',
+            '--mode',
+            'release,profile',
+            '--build-number',
+            '1',
+            '--skip-pre-build'
+          ], cli: cliWith(FakeFlutter(tmp.path)));
+
+      await build('dev');
+      expect('$err', isNot(contains('Version code')));
+      await build('prod');
+      expect('Version code 1 '.allMatches('$err'), hasLength(1));
+      expect('$err', contains('already has for com.demo.'));
+    });
+
     test('a failing build exits 70 and is recorded', () async {
       final code = await run(
           ['build', '--flavor', 'none', '--type', 'aab', '--skip-pre-build'],

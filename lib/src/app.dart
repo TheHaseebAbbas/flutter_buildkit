@@ -285,13 +285,6 @@ class App {
     final code =
         await console.askInt('Version code', defaultValue: current.code);
     if (code == null) return;
-    final highest = ledger.highestVersionCode(project.appName);
-    if (highest != null && code <= highest) {
-      console.warn('Version code $code is not higher than $highest, which the '
-          'ledger already has for ${project.appName}. Google Play rejects a '
-          'version code it has seen.');
-    }
-
     // Pre-build steps.
     final available = availablePreBuildSteps(project);
     final defaults = defaultPreBuildSteps(config, available);
@@ -377,6 +370,8 @@ class App {
           '${r.willObfuscate ? '' : console.style.dim('  (not obfuscated: no Dart symbols)')}');
     }
     console.blank();
+    versionCodeWarnings(ledger, project.appName, requests)
+        .forEach(console.warn);
     if (!await console.confirm('Start?', defaultValue: true)) return;
 
     List<String> ran = const [];

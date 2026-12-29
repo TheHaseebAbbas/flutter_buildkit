@@ -753,12 +753,6 @@ class Cli {
         ? current.code
         : (int.tryParse(a['build-number'] as String) ??
             (throw _Usage('--build-number needs a whole number.')));
-    final highest = ledger.highestVersionCode(project.appName);
-    if (highest != null && versionCode <= highest) {
-      err.writeln('Warning: version code $versionCode is not higher than '
-          '$highest, which the ledger already has for ${project.appName}. '
-          'Google Play rejects a version code it has seen.');
-    }
     final obfuscate =
         a.wasParsed('obfuscate') ? a['obfuscate'] as bool : config.obfuscate;
     final splitPerAbi = (a['split-per-abi'] as bool) || config.splitPerAbi;
@@ -811,6 +805,9 @@ class Cli {
       }
     }
     if (requests.isEmpty) throw _Usage('Nothing to build.');
+    for (final w in versionCodeWarnings(ledger, project.appName, requests)) {
+      err.writeln('Warning: $w');
+    }
 
     final streamRunner = runner;
     var ran = const <String>[];

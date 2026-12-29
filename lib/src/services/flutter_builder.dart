@@ -112,6 +112,22 @@ List<String> flutterBuildArgs(BuildRequest r, {String? symbolsDir}) => [
       ...r.extraArgs,
     ];
 
+/// A warning for each Android app in [requests] whose version code the ledger
+/// already has.
+Set<String> versionCodeWarnings(
+    Ledger ledger, String appName, Iterable<BuildRequest> requests) {
+  final warnings = <String>{};
+  for (final r in requests.where((r) => r.type.isAndroid)) {
+    final highest = ledger.highestVersionCode(appName,
+        packageName: r.packageName, flavor: r.flavor);
+    if (highest == null || r.versionCode > highest) continue;
+    warnings.add('Version code ${r.versionCode} is not higher than $highest, '
+        'which the ledger already has for ${r.packageName ?? appName}. '
+        'Google Play rejects a version code it has seen.');
+  }
+  return warnings;
+}
+
 /// Name of the file in each build folder that holds the `flutter build` output.
 const buildLogName = 'build.log';
 
