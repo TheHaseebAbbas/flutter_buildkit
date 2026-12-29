@@ -74,17 +74,25 @@ class PlayPublisher {
   /// dropped by the update, so that throws [PlayTrackInUseException] unless
   /// [replaceExisting] is true. Other existing releases (completed, draft)
   /// are replaced and mentioned in the log.
+  ///
+  /// [releaseNotes] are English (en-US); [localizedNotes] are notes by
+  /// language and are used when there are no [releaseNotes].
   Future<BuildRecord> publish(
     BuildRecord record, {
     String? track,
     String? releaseStatus,
     String? releaseNotes,
+    Map<String, String> localizedNotes = const {},
     double? userFraction,
     bool replaceExisting = false,
   }) async {
     if (record.type != ArtifactType.aab) {
       throw PlayException('Only AAB builds can be uploaded to Google Play '
           '(this build is ${record.type.name}).');
+    }
+    if (record.isRejected) {
+      throw PlayException('This build was rejected: '
+          '${record.rejections.join('; ')}.');
     }
     if (record.isFailed || record.artifacts.isEmpty) {
       throw PlayException('This build has no files to upload.');
@@ -96,6 +104,15 @@ class PlayPublisher {
     if (record.signing?.debugKey ?? false) {
       throw PlayException('This build is signed with the Android debug key; '
           'Google Play rejects it. Set up release signing and build again.');
+    }
+    final notes = releaseNotes == null || releaseNotes.isEmpty
+        ? localizedNotes
+        : {'en-US': releaseNotes};
+    for (final e in notes.entries) {
+      if (e.value.length > 500) {
+        throw PlayException('The ${e.key} release notes have '
+            '${e.value.length} characters; Google Play allows 500.');
+      }
     }
     final keyPath = config.play.serviceAccountJson;
     if (keyPath == null && httpClient == null) {
@@ -185,9 +202,12 @@ class PlayPublisher {
               versionCodes: ['$code'],
               status: releaseStatus,
               userFraction: userFraction,
-              releaseNotes: releaseNotes == null || releaseNotes.isEmpty
+              releaseNotes: notes.isEmpty
                   ? null
-                  : [ap.LocalizedText(language: 'en-US', text: releaseNotes)],
+                  : [
+                      for (final e in notes.entries)
+                        ap.LocalizedText(language: e.key, text: e.value),
+                    ],
             ),
           ],
         ),

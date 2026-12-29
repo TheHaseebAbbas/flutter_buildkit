@@ -99,7 +99,7 @@ Set<String>? artifactMappingIds(File artifact) {
   try {
     final marker = RegExp('"pg-map-id":"([0-9a-f]+)"');
     return {
-      for (final dex
+      for (final (_, dex)
           in _zipEntries(artifact, RegExp(r'^(?:[^/]+/dex/)?classes\d*\.dex$')))
         for (final m in marker.allMatches(latin1.decode(dex))) m.group(1)!,
     };
@@ -108,9 +108,166 @@ Set<String>? artifactMappingIds(File artifact) {
   }
 }
 
-/// The unpacked contents of the entries of [zip] whose name matches [name].
+/// The processors that [artifact], an APK or AAB, has the app's code for, such
+/// as `arm64-v8a`. Empty when it cannot be read.
+List<String> artifactAbis(File artifact) {
+  final code = RegExp(r'^(?:base/)?lib/([^/]+)/libapp\.so$');
+  try {
+    return [
+      for (final (name, _) in _zipEntries(artifact, code, namesOnly: true))
+        code.firstMatch(name)!.group(1)!,
+    ];
+  } on Object {
+    return const [];
+  }
+}
+
+/// The app's Dart code in [artifact], an APK or AAB, by processor folder.
+/// Empty when it cannot be read.
+Map<String, Uint8List> artifactCode(File artifact) {
+  final code = RegExp(r'^(?:base/)?lib/([^/]+)/libapp\.so$');
+  try {
+    return {
+      for (final (name, data) in _zipEntries(artifact, code))
+        code.firstMatch(name)!.group(1)!: Uint8List.fromList(data),
+    };
+  } on Object {
+    return const {};
+  }
+}
+
+/// What the manifest inside an APK or AAB says.
+class AppManifest {
+  /// Creates the values read from a manifest.
+  const AppManifest(
+      {required this.packageName,
+      required this.versionName,
+      required this.versionCode,
+      required this.debuggable,
+      this.minSdk});
+
+  /// Application id.
+  final String packageName;
+
+  /// Version name.
+  final String versionName;
+
+  /// Version code.
+  final int versionCode;
+
+  /// Whether a debugger can attach.
+  final bool debuggable;
+
+  /// Lowest Android version (API level) it installs on.
+  final int? minSdk;
+}
+
+/// Reads the manifest of an APK with `aapt2`, and of an AAB directly.
+class ManifestInspector {
+  /// Creates an inspector that runs tools through [runner].
+  ManifestInspector(this.runner, {Map<String, String>? env})
+      : env = env ?? Platform.environment;
+
+  /// Runs `aapt2`.
+  final ProcessRunner runner;
+
+  /// Environment with `ANDROID_HOME` or `ANDROID_SDK_ROOT`.
+  final Map<String, String> env;
+
+  /// The manifest of [artifact], or null when it cannot be read.
+  Future<AppManifest?> inspect(File artifact) async {
+    try {
+      if (artifact.path.toLowerCase().endsWith('.aab')) {
+        return parseBundle(_zipEntries(
+                artifact, RegExp(r'^base/manifest/AndroidManifest\.xml$'))
+            .single
+            .$2);
+      }
+      final aapt2 = _buildTool(env, Platform.isWindows ? 'aapt2.exe' : 'aapt2');
+      final r = await runner
+          .run([aapt2 ?? 'aapt2', 'dump', 'badging', artifact.path]);
+      return r.exitCode == 0 ? parseBadging('${r.stdout}') : null;
+    } on Object {
+      return null;
+    }
+  }
+
+  /// Reads the output of `aapt2 dump badging`.
+  static AppManifest? parseBadging(String out) {
+    final m = RegExp(
+            r"^package: name='([^']+)' versionCode='(\d+)' "
+            r"versionName='([^']*)'",
+            multiLine: true)
+        .firstMatch(out);
+    if (m == null) return null;
+    final sdk =
+        RegExp(r"^(?:minSdkVersion|sdkVersion):'(\d+)'", multiLine: true)
+            .firstMatch(out);
+    return AppManifest(
+      packageName: m.group(1)!,
+      versionCode: int.parse(m.group(2)!),
+      versionName: m.group(3)!,
+      debuggable: out.contains('application-debuggable'),
+      minSdk: sdk == null ? null : int.parse(sdk.group(1)!),
+    );
+  }
+
+  /// Reads the protobuf manifest of a bundle: each attribute is its name, the
+  /// tag 0x1a, the length and the text.
+  static AppManifest? parseBundle(List<int> manifest) {
+    final text = latin1.decode(manifest);
+    String? value(String name) {
+      final at = text.indexOf('$name\x1a');
+      if (at < 0) return null;
+      final start = at + name.length + 2;
+      return text.substring(start, start + text.codeUnitAt(start - 1));
+    }
+
+    final id = value('package');
+    final code = int.tryParse(value('versionCode') ?? '');
+    final name = value('versionName');
+    if (id == null || code == null || name == null) return null;
+    return AppManifest(
+      packageName: id,
+      versionCode: code,
+      versionName: name,
+      debuggable: value('debuggable') == 'true',
+      minSdk: int.tryParse(value('minSdkVersion') ?? ''),
+    );
+  }
+}
+
+/// The newest tool called [name] in the Android SDK's build-tools, or null.
+String? _buildTool(Map<String, String> env, String name) {
+  final sdk = env['ANDROID_HOME'] ?? env['ANDROID_SDK_ROOT'];
+  if (sdk == null) return null;
+  final tools = Directory(p.join(sdk, 'build-tools'));
+  if (!tools.existsSync()) return null;
+  final versions = tools.listSync().whereType<Directory>().toList()
+    ..sort((a, b) => _compareVersions(p.basename(b.path), p.basename(a.path)));
+  for (final v in versions) {
+    final candidate = p.join(v.path, name);
+    if (File(candidate).existsSync()) return candidate;
+  }
+  return null;
+}
+
+int _compareVersions(String a, String b) {
+  final x = a.split(RegExp(r'[.\-]')).map((s) => int.tryParse(s) ?? 0);
+  final y = b.split(RegExp(r'[.\-]')).map((s) => int.tryParse(s) ?? 0);
+  final xs = x.toList(), ys = y.toList();
+  for (var i = 0; i < xs.length || i < ys.length; i++) {
+    final d = (i < xs.length ? xs[i] : 0) - (i < ys.length ? ys[i] : 0);
+    if (d != 0) return d;
+  }
+  return 0;
+}
+
+/// The entries of [zip] whose name matches [name], unpacked unless
+/// [namesOnly].
 // shortcut: no ZIP64, add it when an APK or AAB passes 4 GB.
-Iterable<List<int>> _zipEntries(File zip, RegExp name) sync* {
+Iterable<(String, List<int>)> _zipEntries(File zip, RegExp name,
+    {bool namesOnly = false}) sync* {
   final file = zip.openSync();
   try {
     ByteData read(int at, int count) {
@@ -138,7 +295,9 @@ Iterable<List<int>> _zipEntries(File zip, RegExp name) sync* {
       final nameLength = directory.getUint16(at + 28, little);
       final entry = latin1.decode(
           Uint8List.sublistView(directory, at + 46, at + 46 + nameLength));
-      if (name.hasMatch(entry)) {
+      if (name.hasMatch(entry) && namesOnly) {
+        yield (entry, const []);
+      } else if (name.hasMatch(entry)) {
         final header = directory.getUint32(at + 42, little);
         final local = read(header, 30);
         final data = Uint8List.sublistView(read(
@@ -147,9 +306,12 @@ Iterable<List<int>> _zipEntries(File zip, RegExp name) sync* {
                 local.getUint16(26, little) +
                 local.getUint16(28, little),
             directory.getUint32(at + 20, little)));
-        yield directory.getUint16(at + 10, little) == 0
-            ? data
-            : ZLibDecoder(raw: true).convert(data);
+        yield (
+          entry,
+          directory.getUint16(at + 10, little) == 0
+              ? data
+              : ZLibDecoder(raw: true).convert(data)
+        );
       }
       at += 46 +
           nameLength +
@@ -179,13 +341,12 @@ class SigningInspector {
   Future<BuildSigning?> inspect(File file) async {
     final isApk = file.path.toLowerCase().endsWith('.apk');
     if (isApk) {
-      final apksigner = _apksigner();
-      if (apksigner != null) {
-        final out =
-            await _run([apksigner, 'verify', '--print-certs', file.path]);
-        final parsed = out == null ? null : parseApksigner(out);
-        if (parsed != null) return parsed;
-      }
+      final apksigner =
+          _buildTool(env, Platform.isWindows ? 'apksigner.bat' : 'apksigner');
+      final out = await _run(
+          [apksigner ?? 'apksigner', 'verify', '--print-certs', file.path]);
+      final parsed = out == null ? null : parseApksigner(out);
+      if (parsed != null) return parsed;
     }
     final out = await _run(['keytool', '-printcert', '-jarfile', file.path]);
     return out == null ? null : parseKeytool(out);
@@ -199,37 +360,6 @@ class SigningInspector {
     } on Object {
       return null;
     }
-  }
-
-  /// The newest `apksigner` in the Android SDK's build-tools, else the one on
-  /// the PATH, else null.
-  String? _apksigner() {
-    final sdk = env['ANDROID_HOME'] ?? env['ANDROID_SDK_ROOT'];
-    final name = Platform.isWindows ? 'apksigner.bat' : 'apksigner';
-    if (sdk != null) {
-      final tools = Directory(p.join(sdk, 'build-tools'));
-      if (tools.existsSync()) {
-        final versions = tools.listSync().whereType<Directory>().toList()
-          ..sort((a, b) =>
-              _compareVersions(p.basename(b.path), p.basename(a.path)));
-        for (final v in versions) {
-          final candidate = p.join(v.path, name);
-          if (File(candidate).existsSync()) return candidate;
-        }
-      }
-    }
-    return 'apksigner';
-  }
-
-  static int _compareVersions(String a, String b) {
-    final x = a.split(RegExp(r'[.\-]')).map((s) => int.tryParse(s) ?? 0);
-    final y = b.split(RegExp(r'[.\-]')).map((s) => int.tryParse(s) ?? 0);
-    final xs = x.toList(), ys = y.toList();
-    for (var i = 0; i < xs.length || i < ys.length; i++) {
-      final d = (i < xs.length ? xs[i] : 0) - (i < ys.length ? ys[i] : 0);
-      if (d != 0) return d;
-    }
-    return 0;
   }
 
   /// Reads `apksigner verify --print-certs` output.

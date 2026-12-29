@@ -36,13 +36,10 @@ Future<void> main() async {
       ));
     }
 
-    stdout.writeln(renderTable(
-      ['Flavor', 'Version', 'Status', 'Folder'],
-      [
-        for (final r in ledger.records)
-          [r.flavorLabel, r.version, r.status.code, r.outputDir],
-      ],
-    ));
+    for (final r in ledger.records) {
+      stdout.writeln(
+          '${r.flavorLabel}  ${r.version}  ${r.status.code}  ${r.outputDir}');
+    }
     stdout.writeln(
         '\n${const LedgerExporter().toCsv(ledger.records).split('\n').first}');
   });

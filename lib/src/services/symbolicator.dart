@@ -125,8 +125,11 @@ String? abiFromTrace(String text) {
 }
 
 /// Picks the split-debug-info file for the trace's architecture, or the
-/// folder itself when it can't tell (flutter symbolize accepts both).
-String pickDartSymbols(String dartSymbolsDir, String traceText) {
+/// folder itself when it can't tell (flutter symbolize accepts both). [file]
+/// is the file that is known to be right, from the build id.
+String pickDartSymbols(String dartSymbolsDir, String traceText,
+    {String? file}) {
+  if (file != null) return p.join(dartSymbolsDir, file);
   final files = Directory(dartSymbolsDir)
       .listSync()
       .whereType<File>()
@@ -188,7 +191,8 @@ class Symbolicator {
 
   /// The command that symbolizes [traceFile] for [kind].
   List<String> command(
-      BuildRecord r, TraceKind kind, String traceFile, String traceText) {
+      BuildRecord r, TraceKind kind, String traceFile, String traceText,
+      {String? buildId}) {
     final symbols = r.symbolsDir == null ? null : ledger.resolve(r.symbolsDir!);
     switch (kind) {
       case TraceKind.dart:
@@ -203,7 +207,11 @@ class Symbolicator {
           '-i',
           traceFile,
           '-d',
-          pickDartSymbols(dir, traceText),
+          pickDartSymbols(dir, traceText,
+              file: r.buildIds.entries
+                  .where((e) => e.value == (buildId ?? traceBuildId(traceText)))
+                  .firstOrNull
+                  ?.key),
         ];
       case TraceKind.java:
         final mapping =
@@ -241,13 +249,13 @@ class Symbolicator {
 
   /// Symbolizes [traceText] with the symbols of [record].
   Future<TraceResult> trace(BuildRecord record, String traceText,
-      {TraceKind? kind}) async {
+      {TraceKind? kind, String? buildId}) async {
     kind ??= detectTraceKind(traceText);
     final tmp = await Directory.systemTemp.createTemp('fbl_trace_');
     try {
       final file = File(p.join(tmp.path, 'trace.txt'));
       await file.writeAsString(traceText);
-      final cmd = command(record, kind, file.path, traceText);
+      final cmd = command(record, kind, file.path, traceText, buildId: buildId);
       final ProcessResult result;
       try {
         result = await runner.run(cmd);

@@ -13,7 +13,10 @@ import '../ledger/ledger.dart';
 import '../model/build_options.dart';
 import '../model/build_record.dart';
 import 'build_inspector.dart';
+import 'crash_log.dart';
 import 'process_runner.dart';
+import 'release_checks.dart';
+import 'zip_folder.dart';
 
 /// Everything the user chose for one build.
 class BuildRequest {
@@ -29,6 +32,8 @@ class BuildRequest {
     this.dartDefineFile,
     this.obfuscate = true,
     this.splitPerAbi = false,
+    this.abis = const [],
+    this.profile,
     this.extraArgs = const [],
     this.packageName,
     this.preBuild = const [],
@@ -65,6 +70,12 @@ class BuildRequest {
   /// Whether to pass `--split-per-abi` (APK builds only).
   final bool splitPerAbi;
 
+  /// Processors to build an APK or AAB for; empty for Flutter's own choice.
+  final List<Abi> abis;
+
+  /// Name of the config profile this build comes from, or null.
+  final String? profile;
+
   /// Additional raw arguments appended to the `flutter build` command.
   final List<String> extraArgs;
 
@@ -77,8 +88,36 @@ class BuildRequest {
   /// Free-form note stored with the build in the ledger.
   final String? notes;
 
-  /// Obfuscation is only valid for profile and release builds.
-  bool get willObfuscate => obfuscate && mode.supportsObfuscation;
+  /// Obfuscation is only valid for profile and release builds, and Flutter has
+  /// none for the web, where release code is minified anyway.
+  bool get willObfuscate =>
+      obfuscate && mode.supportsObfuscation && type != ArtifactType.web;
+
+  /// Short description for messages, e.g. `dev release apk`.
+  String get label => profile == null
+      ? '${flavor ?? 'default'} ${mode.name} ${type.name}'
+          '${entryPoint == null ? '' : ' $entryPoint'}'
+      : '$profile (${mode.name} ${type.name})';
+
+  /// The same request with the pre-build [steps] that ran.
+  BuildRequest withPreBuild(List<String> steps) => BuildRequest(
+        type: type,
+        mode: mode,
+        flavor: flavor,
+        target: target,
+        entryPoint: entryPoint,
+        dartDefineFile: dartDefineFile,
+        versionName: versionName,
+        versionCode: versionCode,
+        obfuscate: obfuscate,
+        splitPerAbi: splitPerAbi,
+        abis: abis,
+        profile: profile,
+        extraArgs: extraArgs,
+        packageName: packageName,
+        preBuild: steps,
+        notes: notes,
+      );
 }
 
 /// Thrown when a build cannot be run or `flutter build` fails.
@@ -107,10 +146,32 @@ List<String> flutterBuildArgs(BuildRequest r, {String? symbolsDir}) => [
       if (r.willObfuscate && symbolsDir != null) ...[
         '--obfuscate',
         '--split-debug-info=$symbolsDir',
+        if (_snapshotOptions(r, symbolsDir) case final options?) options,
       ],
       if (r.splitPerAbi && r.type == ArtifactType.apk) '--split-per-abi',
-      ...r.extraArgs,
+      if (r.abis.isNotEmpty && r.type.isAndroid)
+        '--target-platform=${r.abis.map((a) => a.platform).join(',')}',
+      for (final a in r.extraArgs)
+        if (!(r.willObfuscate &&
+            symbolsDir != null &&
+            a.startsWith(_snapshotFlag)))
+          a,
     ];
+
+const _snapshotFlag = '--extra-gen-snapshot-options=';
+
+/// Asks for the map of hidden names beside [symbolsDir], together with the
+/// user's own options: Flutter uses only the last of several such arguments.
+String? _snapshotOptions(BuildRequest r, String symbolsDir) {
+  final options = [
+    for (final a in r.extraArgs)
+      if (a.startsWith(_snapshotFlag)) a.substring(_snapshotFlag.length),
+    // Flutter splits the value at commas, so such a path cannot be given.
+    if (!symbolsDir.contains(','))
+      '--save-obfuscation-map=${p.join(p.dirname(symbolsDir), namesFileName)}',
+  ];
+  return options.isEmpty ? null : '$_snapshotFlag${options.join(',')}';
+}
 
 /// A warning for each Android app in [requests] whose version code the ledger
 /// already has.
@@ -165,31 +226,72 @@ class FlutterBuilder {
   ///
   /// Returns the stored [BuildRecord]. Throws [BuildException] if the build fails.
   Future<BuildRecord> build(BuildRequest request) async {
+    if (request.type.refusalOn(Platform.operatingSystem) case final no?) {
+      throw BuildException(no);
+    }
+    if (request.type == ArtifactType.web && request.flavor != null) {
+      throw BuildException('flutter build web has no flavors; build it without '
+          'one and use dart_define_file for the differences.');
+    }
+    final problems = _split(await _checks.before(request));
+    if (problems.isNotEmpty) {
+      throw BuildException('Not built: ${problems.join('; ')}.');
+    }
     final started = DateTime.now();
-    final appName = project.appName;
-    final paths = BuildPaths(config.outputRoot,
-        layout: config.effectiveLayout, fileName: config.fileName);
-    BuildNaming naming(ArtifactType type) => BuildNaming(
-          appName: appName,
-          flavor: request.flavor,
-          mode: request.mode,
-          versionName: request.versionName,
-          versionCode: request.versionCode,
-          time: started,
-          type: type,
-          entry: request.entryPoint,
-        );
     // Pick the id first, so a collision cannot surface after the build.
     final id = _freshId(started);
-    final outDir = paths.uniqueBuildDir(naming(request.type));
+    final outDir = _paths.uniqueBuildDir(_naming(request, started));
     await Directory(outDir).create(recursive: true);
     InterruptGuard.protect(outDir);
     try {
-      return await _run(request, started, id, outDir, paths, naming);
+      return await _run(request, started, id, outDir);
     } finally {
       InterruptGuard.release(outDir);
     }
   }
+
+  ReleaseChecks get _checks => ReleaseChecks(
+      projectDir: project.dir, config: config, ledger: ledger, runner: runner);
+
+  /// Logs the warnings in [findings] and returns the errors.
+  List<String> _split(List<CheckFinding> findings) {
+    final errors = <String>[];
+    for (final f in findings) {
+      final text = '${f.check.key}: ${f.message}';
+      f.mode == CheckMode.error ? errors.add(text) : log('Warning: $text.');
+    }
+    return errors;
+  }
+
+  /// The folder [request] would be built into now, and the command that would
+  /// run. Changes nothing.
+  ({String outDir, List<String> command}) plan(BuildRequest request) {
+    final outDir = _paths.uniqueBuildDir(_naming(request, DateTime.now()));
+    return (outDir: outDir, command: _command(request, outDir));
+  }
+
+  BuildPaths get _paths => BuildPaths(config.outputRoot,
+      layout: config.effectiveLayout, fileName: config.fileName);
+
+  BuildNaming _naming(BuildRequest r, DateTime time) => BuildNaming(
+        appName: project.appName,
+        flavor: r.flavor,
+        mode: r.mode,
+        versionName: r.versionName,
+        versionCode: r.versionCode,
+        time: time,
+        type: r.type,
+        entry: r.entryPoint,
+        profile: r.profile,
+      );
+
+  List<String> _command(BuildRequest r, String outDir) => [
+        ...config.flutter,
+        ...flutterBuildArgs(r, symbolsDir: _dartSymbols(r, outDir)),
+      ];
+
+  String? _dartSymbols(BuildRequest r, String outDir) =>
+      r.willObfuscate ? p.join(outDir, BuildPaths.symbolsFolder, 'dart') : null;
 
   String _freshId(DateTime started) {
     var id = newBuildId(started);
@@ -204,23 +306,27 @@ class FlutterBuilder {
     DateTime started,
     String id,
     String outDir,
-    BuildPaths paths,
-    BuildNaming Function(ArtifactType) naming,
   ) async {
-    final symbolsDir = request.willObfuscate
-        ? p.join(outDir, BuildPaths.symbolsFolder, 'dart')
-        : null;
-
-    final command = [
-      ...config.flutter,
-      ...flutterBuildArgs(request, symbolsDir: symbolsDir),
-    ];
+    final symbolsDir = _dartSymbols(request, outDir);
+    final command = _command(request, outDir);
     final commandLine = describeCommand(command);
     log('\$ $commandLine\n');
     final logFile = p.join(outDir, buildLogName);
     await File(logFile).writeAsString('\$ $commandLine\n');
+    String? flutterVersion;
+    Future<Never> fail(BuildFailure failure) async {
+      await _recordFailure(
+          request, id, started, outDir, commandLine, failure, flutterVersion);
+      throw BuildException('${failure.message} The log is in '
+          '${p.join(outDir, buildLogName)}.');
+    }
+
+    if (await _hooks(config.beforeBuild, request, outDir, logFile)
+        case final problem?) {
+      await fail(BuildFailure(1, 'before_build: $problem.'));
+    }
     final flutterInfo = await _flutterInfo();
-    final flutterVersion = flutterInfo['frameworkVersion'] as String?;
+    flutterVersion = flutterInfo['frameworkVersion'] as String?;
     final before = _snapshot(request.type);
     final int exitCode;
     try {
@@ -232,13 +338,6 @@ class FlutterBuilder {
           '${e.message}. Is Flutter on your PATH? Set "flutter:" in the config '
           'or FBK_FLUTTER otherwise.');
     }
-    Future<Never> fail(BuildFailure failure) async {
-      await _recordFailure(
-          request, id, started, outDir, commandLine, failure, flutterVersion);
-      throw BuildException('${failure.message} The log is in '
-          '${p.join(outDir, buildLogName)}.');
-    }
-
     if (exitCode != 0) {
       await fail(BuildFailure(
           exitCode, 'flutter build failed with exit code $exitCode.'));
@@ -246,7 +345,9 @@ class FlutterBuilder {
 
     final List<File> outputs;
     try {
-      outputs = _findOutputs(request, before: before, logFile: logFile);
+      outputs = request.type.isFolder
+          ? [await _zipOutput(request, outDir, logFile)]
+          : _findOutputs(request, before: before, logFile: logFile);
     } on BuildException catch (e) {
       await fail(BuildFailure(0, e.message));
     }
@@ -260,15 +361,20 @@ class FlutterBuilder {
 
     final artifacts = <BuildArtifact>[];
     for (final source in outputs) {
-      final name = paths.artifactFileName(naming(request.type),
-          suffix: outputs.length > 1 ? _abiSuffix(source.path) : null);
+      final name = _paths.artifactFileName(_naming(request, started),
+          suffix: outputs.length > 1
+              ? _abiSuffix(source.path)
+              : (request.type.isFolder ? request.type.name : null));
       final dest = File(p.join(outDir, BuildPaths.artifactsFolder, name));
       await dest.parent.create(recursive: true);
-      await source.copy(dest.path);
+      request.type.isFolder
+          ? await source.rename(dest.path)
+          : await source.copy(dest.path);
       artifacts.add(BuildArtifact(
         path: ledger.relativize(dest.path),
         sizeBytes: await dest.length(),
         sha256: (await sha256.bind(dest.openRead()).first).toString(),
+        abis: request.type.isAndroid ? artifactAbis(dest) : const [],
       ));
     }
 
@@ -291,7 +397,11 @@ class FlutterBuilder {
         ? await SigningInspector(runner)
             .inspect(File(ledger.resolve(artifacts.first.path)))
         : null;
-    _checkSigning(request, signing);
+    if (!config.checksFor(request.profile).containsKey(ReleaseCheck.signer)) {
+      _checkSigning(request, signing);
+    }
+    final rejections = _split(await _checks.after(request,
+        [for (final a in artifacts) File(ledger.resolve(a.path))], symbolsDir));
     final buildIds = symbolsDir == null
         ? const <String, String>{}
         : dartBuildIds(Directory(symbolsDir));
@@ -304,6 +414,7 @@ class FlutterBuilder {
       appName: project.appName,
       packageName: request.packageName,
       flavor: request.flavor,
+      profile: request.profile,
       mode: request.mode,
       type: request.type,
       versionName: request.versionName,
@@ -329,11 +440,47 @@ class FlutterBuilder {
       preBuild: request.preBuild,
       notes: request.notes,
       command: commandLine,
+      rejections: rejections,
     );
     await File(p.join(outDir, buildInfoName)).writeAsString(
         const JsonEncoder.withIndent('  ').convert(record.toJson()));
     await ledger.add(record);
+    if (rejections.isNotEmpty) {
+      throw BuildException('Built, but rejected: ${rejections.join('; ')}. '
+          'The files are in $outDir.');
+    }
+    if (await _hooks(config.afterBuild, request, outDir, logFile)
+        case final problem?) {
+      throw BuildException('Built and kept in $outDir, but after_build: '
+          '$problem.');
+    }
     return record;
+  }
+
+  /// Runs [commands] in order and returns what went wrong, or null.
+  Future<String?> _hooks(List<List<String>> commands, BuildRequest r,
+      String outDir, String logFile) async {
+    for (final command in commands) {
+      final text = describeCommand(command);
+      log('\$ $text\n');
+      try {
+        final code = await runner.stream(command,
+            workingDirectory: project.dir,
+            logFile: logFile,
+            environment: {
+              'FBK_BUILD_DIR': outDir,
+              'FBK_FLAVOR': r.flavor ?? '',
+              'FBK_PROFILE': r.profile ?? '',
+              'FBK_TYPE': r.type.name,
+              'FBK_MODE': r.mode.name,
+              'FBK_VERSION': '${r.versionName}+${r.versionCode}',
+            });
+        if (code != 0) return '"$text" failed with exit code $code';
+      } on ProcessException catch (e) {
+        return '"$text" could not be started: ${e.message}';
+      }
+    }
+    return null;
   }
 
   /// Keeps the folder (with `build.log`) and adds a `failed` row, so a
@@ -353,6 +500,7 @@ class FlutterBuilder {
       appName: project.appName,
       packageName: request.packageName,
       flavor: request.flavor,
+      profile: request.profile,
       mode: request.mode,
       type: request.type,
       versionName: request.versionName,
@@ -383,7 +531,41 @@ class FlutterBuilder {
       ArtifactType.apk => [p.join(base, 'app', 'outputs', 'flutter-apk')],
       ArtifactType.aab => [p.join(base, 'app', 'outputs', 'bundle')],
       ArtifactType.ipa => [p.join(base, 'ios', 'ipa')],
+      _ => const [],
     };
+  }
+
+  /// Zips the app that Flutter reported in [logFile] into [outDir].
+  Future<File> _zipOutput(BuildRequest r, String outDir, String logFile) async {
+    String? built;
+    for (final line in File(logFile).readAsLinesSync()) {
+      built = RegExp(r'Built\s+(.+?)(?:\s+\([\d.]+\s*\w+\))?\.?\s*$')
+              .firstMatch(line)
+              ?.group(1) ??
+          built;
+    }
+    final path =
+        built == null ? null : p.normalize(p.absolute(project.dir, built));
+    // A program is reported by its file; the folder around it is the app.
+    final folder = path == null
+        ? null
+        : Directory(File(path).existsSync() ? p.dirname(path) : path);
+    if (folder == null || !folder.existsSync()) {
+      throw BuildException('flutter build succeeded but did not say where the '
+          '${r.type.name} app is.');
+    }
+    final zip = File(p.join(outDir, 'output.zip'));
+    if (r.type == ArtifactType.macos) {
+      final ditto = await runner
+          .run(['ditto', '-c', '-k', '--keepParent', folder.path, zip.path]);
+      if (ditto.exitCode != 0) {
+        throw BuildException('ditto could not zip ${folder.path}: '
+            '${'${ditto.stderr}'.trim()}');
+      }
+    } else {
+      await zipFolder(folder, zip);
+    }
+    return zip;
   }
 
   /// Path, modification time and size of every output-type file now in the

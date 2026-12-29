@@ -4,6 +4,7 @@ import 'package:path/path.dart' as p;
 import 'package:yaml/yaml.dart';
 
 import 'build_paths.dart';
+import 'model/build_options.dart';
 import 'services/process_runner.dart';
 
 /// Per-flavor settings. Every field is optional.
@@ -54,6 +55,105 @@ class FlavorConfig {
         sentryProject: y['sentry_project'] as String?,
         extraArgs: _stringList(y['extra_args']),
       );
+}
+
+/// A named build (`profiles`): a flavor with everything else decided.
+class ProfileConfig {
+  /// Creates a profile; everything left out comes from the flavor.
+  const ProfileConfig({
+    this.flavor,
+    this.type = ArtifactType.apk,
+    this.mode = BuildMode.release,
+    this.abis,
+    this.obfuscate,
+    this.splitPerAbi,
+    this.target,
+    this.dartDefineFile,
+    this.packageName,
+    this.extraArgs = const [],
+    this.checks = const {},
+  });
+
+  /// Flavor to build, or null for none.
+  final String? flavor;
+
+  /// What to build.
+  final ArtifactType type;
+
+  /// Build mode.
+  final BuildMode mode;
+
+  /// Processors to build for; null leaves the choice to the config.
+  final List<Abi>? abis;
+
+  /// Overrides `obfuscate`.
+  final bool? obfuscate;
+
+  /// Overrides `split_per_abi`.
+  final bool? splitPerAbi;
+
+  /// Overrides the flavor's entry point.
+  final String? target;
+
+  /// Overrides the flavor's define file.
+  final String? dartDefineFile;
+
+  /// Overrides the flavor's application id.
+  final String? packageName;
+
+  /// Arguments added after those of the config and the flavor.
+  final List<String> extraArgs;
+
+  /// Release checks that differ from those of the config.
+  final Map<ReleaseCheck, CheckMode> checks;
+
+  static const _keys = {
+    'flavor',
+    'type',
+    'mode',
+    'abis',
+    'obfuscate',
+    'split_per_abi',
+    'target',
+    'dart_define_file',
+    'package_name',
+    'extra_args',
+    'checks',
+  };
+
+  /// Reads the profile [name] from its YAML map.
+  factory ProfileConfig.fromYaml(String name, Object? yaml) {
+    final where = 'profiles.$name';
+    if (yaml != null && yaml is! Map) {
+      throw ConfigException('$where must hold settings such as flavor: dev.');
+    }
+    final y = (yaml as Map?) ?? const {};
+    for (final k in y.keys) {
+      if (!_keys.contains(k)) {
+        throw ConfigException(
+            '$where: unknown setting "$k". Use ${_keys.join(', ')}.');
+      }
+    }
+    try {
+      return ProfileConfig(
+        flavor: y['flavor'] as String?,
+        type: ArtifactType.parse(y['type'] as String? ?? 'apk'),
+        mode: BuildMode.parse(y['mode'] as String? ?? 'release'),
+        abis: y['abis'] == null
+            ? null
+            : [for (final a in _stringList(y['abis'])) Abi.parse(a)],
+        obfuscate: y['obfuscate'] as bool?,
+        splitPerAbi: y['split_per_abi'] as bool?,
+        target: y['target'] as String?,
+        dartDefineFile: y['dart_define_file'] as String?,
+        packageName: y['package_name'] as String?,
+        extraArgs: _stringList(y['extra_args']),
+        checks: AppConfig._checks(y['checks'], '$where.checks'),
+      );
+    } on FormatException catch (e) {
+      throw ConfigException('$where: ${e.message}');
+    }
+  }
 }
 
 /// Which pre-build steps are ticked by default in the build menu.
@@ -150,6 +250,62 @@ class SentryConfig {
   final String? url;
 }
 
+/// GitHub Releases settings (`github`).
+class GitHubConfig {
+  /// Creates the settings.
+  const GitHubConfig({
+    this.repo,
+    this.tag = 'v{versionName}',
+    this.updateFile,
+    this.cli = const ['gh'],
+  });
+
+  /// Repository that gets the releases, `owner/name`. It may be another than
+  /// the one with the code.
+  final String? repo;
+
+  /// Tag of a release; may use `{versionName}`, `{versionCode}`, `{flavor}`
+  /// and `{profile}`.
+  final String tag;
+
+  /// Name of the update file to upload, or null for none.
+  final String? updateFile;
+
+  /// Command that runs the GitHub CLI.
+  final List<String> cli;
+
+  /// Reads the settings from the YAML map [y].
+  factory GitHubConfig.fromYaml(Map<Object?, Object?> y) {
+    final repo = y['repo'] as String?;
+    if (repo != null && !RegExp(r'^[\w.-]+/[\w.-]+$').hasMatch(repo)) {
+      throw ConfigException('github.repo must look like owner/name.');
+    }
+    final tag = y['tag'] as String? ?? 'v{versionName}';
+    final bare = tag.replaceAll(
+        RegExp(r'\{(versionName|versionCode|flavor|profile)\}'), 'x');
+    if (!RegExp(r'^[A-Za-z0-9][A-Za-z0-9._-]*$').hasMatch(bare)) {
+      throw ConfigException('github.tag may hold letters, digits, ".", "-", '
+          '"_" and {versionName}, {versionCode}, {flavor}, {profile}.');
+    }
+    final update = y['update_file'];
+    if (update is String &&
+        !RegExp(r'^[A-Za-z0-9._-]+\.json$').hasMatch(update)) {
+      throw ConfigException('github.update_file must be true, false or a name '
+          'such as update.json.');
+    }
+    return GitHubConfig(
+      repo: repo,
+      tag: tag,
+      updateFile: switch (update) {
+        null || false => null,
+        true => 'update.json',
+        _ => '$update',
+      },
+      cli: AppConfig._command(y['cli'], const ['gh']),
+    );
+  }
+}
+
 /// Settings for one Flutter project, read from `flutter_buildkit.yaml`
 /// in the project root, with secrets taken from environment variables.
 class AppConfig {
@@ -171,6 +327,16 @@ class AppConfig {
     this.androidRetrace,
     this.androidNdkStack,
     this.flavors = const {},
+    this.profiles = const {},
+    this.abis = const [],
+    this.checks = const {},
+    this.expectedSigner,
+    this.knownClasses = const [],
+    this.buildIdPattern,
+    this.changelogs = const {},
+    this.beforeBuild = const [],
+    this.afterBuild = const [],
+    this.github = const GitHubConfig(),
     this.play = const PlayConfig(),
     this.crashlytics = const CrashlyticsConfig(),
     this.sentry = const SentryConfig(),
@@ -257,6 +423,43 @@ class AppConfig {
 
   /// Per-flavor settings by flavor name (`flavors`).
   final Map<String, FlavorConfig> flavors;
+
+  /// Named builds (`profiles`).
+  final Map<String, ProfileConfig> profiles;
+
+  /// Processors to build APKs and AABs for (`abis`); empty for Flutter's own
+  /// choice.
+  final List<Abi> abis;
+
+  /// Release checks (`checks`); a check that is not named is off.
+  final Map<ReleaseCheck, CheckMode> checks;
+
+  /// SHA-256 of the certificate that must sign releases (`expected_signer`).
+  final String? expectedSigner;
+
+  /// Classes of the app whose names must not be readable in a release
+  /// (`known_classes`).
+  final List<String> knownClasses;
+
+  /// How the app's own crash log names its build (`trace.build_id_pattern`);
+  /// null for Dart's `build_id: '...'`.
+  final RegExp? buildIdPattern;
+
+  /// Changelog files by language (`changelogs`), the source of release notes.
+  final Map<String, String> changelogs;
+
+  /// Commands run before each build (`hooks.before_build`).
+  final List<List<String>> beforeBuild;
+
+  /// Commands run after each build that succeeded (`hooks.after_build`).
+  final List<List<String>> afterBuild;
+
+  /// The checks for a build of [profile]: the profile's over the config's.
+  Map<ReleaseCheck, CheckMode> checksFor(String? profile) =>
+      {...checks, ...?profiles[profile]?.checks};
+
+  /// GitHub Releases settings (`github`).
+  final GitHubConfig github;
 
   /// Google Play settings (`play`).
   final PlayConfig play;
@@ -373,6 +576,9 @@ class AppConfig {
     'flutter': ['flutter'],
     'crashlytics.cli': ['crashlytics', 'cli'],
     'sentry.cli': ['sentry', 'cli'],
+    'github.cli': ['github', 'cli'],
+    'hooks.before_build': ['hooks', 'before_build'],
+    'hooks.after_build': ['hooks', 'after_build'],
     'android.retrace': ['android', 'retrace'],
     'android.ndk_stack': ['android', 'ndk_stack'],
   };
@@ -400,7 +606,8 @@ class AppConfig {
       final v = at(shared, e.value);
       if (v == null || env.containsKey(_commandEnv[e.key])) continue;
       if ('${at(merged, e.value)}' != '$v') continue;
-      out[e.key] = v is List ? v.join(' ') : '$v';
+      out[e.key] =
+          v is List ? v.join(e.key.startsWith('hooks') ? ' ; ' : ' ') : '$v';
     }
     return out;
   }
@@ -434,6 +641,16 @@ class AppConfig {
           androidRetrace: c.androidRetrace,
           androidNdkStack: c.androidNdkStack,
           flavors: c.flavors,
+          profiles: c.profiles,
+          abis: c.abis,
+          checks: c.checks,
+          expectedSigner: c.expectedSigner,
+          knownClasses: c.knownClasses,
+          buildIdPattern: c.buildIdPattern,
+          changelogs: c.changelogs,
+          beforeBuild: c.beforeBuild,
+          afterBuild: c.afterBuild,
+          github: c.github,
           play: c.play,
           crashlytics: c.crashlytics,
           sentry: c.sentry,
@@ -452,6 +669,7 @@ class AppConfig {
       {Map<String, String> env = const {},
       String? configFile,
       String? localConfigFile}) {
+    _checkKeys(y, _keys, '');
     final playY = _map(y['play']);
     final crashY = _map(y['crashlytics']);
     final sentryY = _map(y['sentry']);
@@ -503,6 +721,21 @@ class AppConfig {
         for (final e in flavorsY.entries)
           '${e.key}': FlavorConfig.fromYaml(_map(e.value)),
       },
+      profiles: {
+        for (final e in _map(y['profiles']).entries)
+          '${e.key}': ProfileConfig.fromYaml('${e.key}', e.value),
+      },
+      abis: _abis(y['abis']),
+      checks: _checks(y['checks'], 'checks'),
+      expectedSigner: _signer(y['expected_signer']),
+      knownClasses: _stringList(y['known_classes']),
+      changelogs: {
+        for (final e in _map(y['changelogs']).entries) '${e.key}': '${e.value}',
+      },
+      beforeBuild: _hooks(y, 'before_build'),
+      afterBuild: _hooks(y, 'after_build'),
+      buildIdPattern: _pattern(_map(y['trace'])['build_id_pattern']),
+      github: GitHubConfig.fromYaml(_map(y['github'])),
       play: PlayConfig(
         serviceAccountJson: expand(env['PLAY_SERVICE_ACCOUNT_JSON'] ??
             playY['service_account_json'] as String?),
@@ -524,6 +757,167 @@ class AppConfig {
         url: env['SENTRY_URL'] ?? sentryY['url'] as String?,
       ),
     );
+  }
+
+  /// Every setting. A map holds the settings below a key, `*` stands for any
+  /// name, and null means that the reader of that key checks what is in it.
+  static const _keys = <String, Object?>{
+    'output_dir': null,
+    'output_layout': null,
+    'file_name': null,
+    'entry_points': null,
+    'ledger': null,
+    'flutter': null,
+    'obfuscate': null,
+    'split_per_abi': null,
+    'extra_build_args': null,
+    'abis': null,
+    'checks': null,
+    'expected_signer': null,
+    'known_classes': null,
+    'changelogs': null,
+    'profiles': null,
+    'hooks': {'before_build': null, 'after_build': null},
+    'trace': {'build_id_pattern': null},
+    'github': {'repo': null, 'tag': null, 'update_file': null, 'cli': null},
+    'pre_build': {
+      'clean': null,
+      'build_runner': null,
+      'gen_l10n': null,
+      'build_runner_args': null,
+    },
+    'flavors': {
+      '*': {
+        'target': null,
+        'dart_define_file': null,
+        'package_name': null,
+        'firebase_app_id': null,
+        'sentry_project': null,
+        'extra_args': null,
+        'entry_points': null,
+      },
+    },
+    'play': {
+      'service_account_json': null,
+      'default_track': null,
+      'default_release_status': null,
+      'upload_mapping': null,
+    },
+    'crashlytics': {'enabled': null, 'cli': null},
+    'sentry': {
+      'enabled': null,
+      'cli': null,
+      'org': null,
+      'project': null,
+      'auth_token': null,
+      'url': null,
+    },
+    'android': {'retrace': null, 'ndk_stack': null},
+    'retention': {'log_days': null, 'symbols_keep_last': null},
+    'delete_policy': {'retain_on': null},
+  };
+
+  /// A typing mistake must not turn off a check in silence.
+  static void _checkKeys(
+      Map<Object?, Object?> y, Map<String, Object?> known, String where) {
+    for (final e in y.entries) {
+      final key = '${e.key}';
+      if (!known.containsKey(key) && !known.containsKey('*')) {
+        final near = known.keys
+            .where((k) => _distance(key, k) <= 1 + k.length ~/ 5)
+            .toList()
+          ..sort((a, b) => _distance(key, a).compareTo(_distance(key, b)));
+        throw ConfigException('Unknown setting "$where$key". '
+            '${near.isEmpty ? 'Use ${known.keys.join(', ')}.' : 'Did you mean "$where${near.first}"?'}');
+      }
+      final below = known[key] ?? known['*'];
+      if (below is! Map<String, Object?> || e.value == null) continue;
+      final value = e.value;
+      if (value is! Map) {
+        throw ConfigException('$where$key must hold settings, such as '
+            '${below.keys.first == '*' ? 'a name' : below.keys.first}.');
+      }
+      _checkKeys(value, below, '$where$key.');
+    }
+  }
+
+  /// How many letters to add, drop or change to get from [a] to [b].
+  static int _distance(String a, String b) {
+    var row = List.generate(b.length + 1, (i) => i);
+    for (var i = 0; i < a.length; i++) {
+      final next = [i + 1];
+      for (var j = 0; j < b.length; j++) {
+        next.add([
+          row[j + 1] + 1,
+          next[j] + 1,
+          row[j] + (a[i] == b[j] ? 0 : 1),
+        ].reduce((x, y) => x < y ? x : y));
+      }
+      row = next;
+    }
+    return row.last;
+  }
+
+  static Map<ReleaseCheck, CheckMode> _checks(Object? v, String where) {
+    if (v == null) return const {};
+    if (v is! Map) {
+      throw ConfigException('$where must map a check to off, warn or error.');
+    }
+    return {
+      for (final e in v.entries)
+        ReleaseCheck.values.firstWhere((c) => c.key == e.key,
+                orElse: () => throw ConfigException(
+                    '$where: unknown check "${e.key}". Use '
+                    '${ReleaseCheck.values.map((c) => c.key).join(', ')}.')):
+            CheckMode.values.firstWhere((m) => m.name == e.value,
+                orElse: () => throw ConfigException(
+                    '$where.${e.key} must be off, warn or error.')),
+    };
+  }
+
+  static List<List<String>> _hooks(Map<Object?, Object?> y, String key) {
+    final v = _map(y['hooks'])[key];
+    if (v == null) return const [];
+    if (v is! List) {
+      throw ConfigException('hooks.$key must be a list of commands.');
+    }
+    return [
+      for (final command in v)
+        switch (_command(command, const [])) {
+          [] => throw ConfigException('hooks.$key has an empty command.'),
+          final parts => parts,
+        },
+    ];
+  }
+
+  static RegExp? _pattern(Object? v) {
+    if (v == null) return null;
+    const where = 'trace.build_id_pattern';
+    try {
+      final pattern = RegExp('$v');
+      // With an empty alternative it matches '' and shows its group count.
+      if (RegExp('$v|').firstMatch('')!.groupCount == 1) return pattern;
+    } on FormatException catch (e) {
+      throw ConfigException('$where: ${e.message}.');
+    }
+    throw ConfigException('$where needs one group around the id, such as '
+        "'Build ([0-9a-f]{32})'.");
+  }
+
+  static String? _signer(Object? v) {
+    if (v == null) return null;
+    final hex = '$v'.replaceAll(':', '').toLowerCase();
+    if (RegExp(r'^[0-9a-f]{64}$').hasMatch(hex)) return hex;
+    throw ConfigException(
+        'expected_signer must be the SHA-256 of a certificate, 64 hex digits.');
+  }
+
+  static List<Abi> _abis(Object? v) {
+    try {
+      return [for (final a in _stringList(v)) Abi.parse(a)];
+    } on FormatException catch (e) {
+      throw ConfigException('abis: ${e.message}');
+    }
   }
 
   static int? _positiveInt(Object? v, String key) {
@@ -622,6 +1016,7 @@ class AppConfig {
       'flutter': flutter.join(' '),
       'obfuscate': '$obfuscate',
       'split_per_abi': '$splitPerAbi',
+      'abis': list([for (final a in abis) a.name]),
       'extra_build_args': list(extraBuildArgs),
       'pre_build.clean': '${preBuild.clean}',
       'pre_build.build_runner': '${preBuild.buildRunner}',
@@ -631,6 +1026,9 @@ class AppConfig {
       'play.default_track': play.defaultTrack,
       'play.default_release_status': play.defaultReleaseStatus,
       'play.upload_mapping': '${play.uploadMapping}',
+      'github.repo': github.repo ?? '(not set)',
+      'github.tag': github.tag,
+      'github.update_file': github.updateFile ?? '(none)',
       'crashlytics.enabled': '${crashlytics.enabled}',
       'crashlytics.cli': crashlytics.cli.join(' '),
       'sentry.enabled': '${sentry.enabled}',
@@ -656,6 +1054,20 @@ class AppConfig {
         if (f.extraArgs.isNotEmpty) 'extra_args=${f.extraArgs.join(' ')}',
         if (f.entryPoints.isNotEmpty)
           'entry_points=${f.entryPoints.entries.map((e) => '${e.key}:${e.value}').join(',')}',
+      ].join(' ');
+    }
+    if (checks.isNotEmpty) {
+      lines['checks'] =
+          checks.entries.map((e) => '${e.key.key}=${e.value.name}').join(' ');
+    }
+    for (final e in profiles.entries) {
+      final f = e.value;
+      lines['profiles.${e.key}'] = [
+        if (f.flavor != null) 'flavor=${f.flavor}',
+        f.type.name,
+        f.mode.name,
+        if (f.abis != null) 'abis=${f.abis!.map((a) => a.name).join(',')}',
+        if (f.dartDefineFile != null) 'dart_define_file=${f.dartDefineFile}',
       ].join(' ');
     }
     final width =
@@ -707,6 +1119,7 @@ flutter: flutter
 # Obfuscate release/profile builds and keep Dart symbols for crash tools.
 obfuscate: true
 split_per_abi: false
+# abis: [arm64, arm, x64]   # processors to build for (default: Flutter's choice)
 extra_build_args: []
 
 # Steps pre-ticked in the build menu (you can change them per build).
@@ -731,6 +1144,44 @@ flavors:
   #   target: lib/main_prod.dart
   #   package_name: com.example.app
 
+# Named builds, started with "flutter_buildkit build <name>". A profile takes
+# its flavor's settings and overrides those it names.
+# profiles:
+#   beta-staging:
+#     flavor: beta
+#     type: apk              # apk, aab, ipa
+#     mode: release
+#     abis: [arm64]
+#     dart_define_file: config/staging.json
+
+# Your own commands around every build. They get FBK_BUILD_DIR, FBK_FLAVOR,
+# FBK_PROFILE, FBK_TYPE, FBK_MODE and FBK_VERSION.
+# hooks:
+#   before_build: [dart run tool/check.dart]
+#   after_build: [dart run tool/notify.dart]
+
+# What must be right before a release is handed out: off, warn or error. An
+# error stops the build, or marks the finished one as rejected.
+# checks:
+#   clean_git: error          # everything is committed
+#   version_code: error       # higher than the last released build
+#   signer: error             # signed with expected_signer
+#   version: error            # id and version inside the file are right
+#   symbols: error            # the kept symbols belong to the file
+#   hidden_names: warn        # known_classes cannot be read in the code
+#   not_debuggable: error
+# expected_signer: <SHA-256 of your certificate; not a secret>
+# known_classes: [HomeScreen]
+
+# Where "publish" takes its release notes from: the section of the version.
+# Google Play needs its own language codes, such as en-US.
+# changelogs:
+#   en-US: CHANGELOG.md
+
+# How your app's own crash log names its build. One group holds the id.
+# trace:
+#   build_id_pattern: 'Build ([0-9a-f]{32})'
+
 # What "delete" keeps (symbols, mappings and the ledger row) and what "prune"
 # removes. retain_on lists "published", "play" (any Play upload) or Play tracks.
 # delete_policy:
@@ -752,6 +1203,12 @@ play:
   default_track: internal          # internal, alpha, beta, production
   default_release_status: draft    # draft, completed, inProgress
   upload_mapping: true
+
+# GitHub Releases, through the GitHub CLI and its sign-in ("gh auth login").
+# github:
+#   repo: my-name/my-app       # may be another repository than the code's
+#   tag: "v{versionName}"
+#   update_file: true          # update.json, so the app can find new versions
 
 crashlytics:
   enabled: true

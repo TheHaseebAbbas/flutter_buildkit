@@ -1,5 +1,8 @@
 import 'dart:io';
-import 'package:flutter_buildkit/flutter_buildkit.dart';
+import 'package:flutter_buildkit/src/ui/console.dart';
+import 'package:flutter_buildkit/src/ui/keys.dart';
+import 'package:flutter_buildkit/src/ui/select_model.dart';
+import 'package:flutter_buildkit/src/ui/style.dart';
 import 'package:flutter_buildkit/src/ui/windows_console.dart';
 import 'package:test/test.dart';
 

@@ -1,4 +1,19 @@
-## Unreleased
+## 1.0.0 - 2026-12-29
+
+The settings, the ledger, the commands and the Dart API are stable from here:
+`doc/stability.md` says what an update may change. Old ledgers open as they are.
+
+What you may have to change:
+
+- **An unknown setting is an error**, with a suggestion. It used to be ignored, so
+  a typing mistake could turn something off without a word.
+- **`trace`** refuses a crash of another build, and `trace auto --json` prints
+  other fields; see Crashes.
+- **The library exports less.** The prompt toolkit (`Console`, `SelectModel`,
+  `Key`, `Style`, `renderTable`), the settings model and the JSONC helpers are
+  internal now.
+
+Fixes:
 
 - The Android `mapping.txt` is no longer lost when Gradle did not write it
   again because the Android code had not changed. It is matched to the APK or
@@ -13,6 +28,58 @@
   application id, not of every flavor. The menu shows it before "Start?".
 - `doctor` no longer creates the output folder.
 - Characters such as `•` in the output of Flutter are shown right on Windows.
+
+Builds:
+
+- Named builds in the config: `profiles`. `build beta-staging` builds one, the
+  menu offers them first, `list` and `export` filter by `--profile`, and
+  layouts have a `{profile}` token.
+- Processor choice with `--abi arm64,arm,x64` or `abis`, for APKs and AABs. The
+  ledger records the processors each file has code for.
+- `build --dry-run` prints the commands and output folders and changes nothing.
+- Release checks (`checks`, each `off`, `warn` or `error`): everything is
+  committed, the version code is new, the right certificate, id and version are
+  in the file, the kept symbols belong to it, names are hidden, and it is not
+  debuggable. An error stops the build or gives it the new status `rejected`,
+  which cannot be published. All are off unless you set them.
+- New types `web`, `windows`, `macos` and `linux`. The app folder is stored as one
+  zip. Desktop builds keep their Dart symbols; `flutter build web` has neither
+  flavors nor obfuscation.
+- `hooks.before_build` and `hooks.after_build` run your own commands around every
+  build. They pass the same trust question as other commands of the config.
+- Flavors of several dimensions are offered together, as Flutter needs them
+  (`devFree`), with the right application id.
+- In a monorepo (a pub workspace or `melos.yaml`) the menu asks which app you mean;
+  commands for scripts name the apps to give to `-C`.
+- `doctor` says when it cannot find the application id, and which setting to use.
+
+Crashes:
+
+- Obfuscated builds keep Dart's map of hidden names in `symbols/names.json`, and
+  `trace` puts real type names back into error messages. A name that could be
+  something else is marked as a guess. Your own `--extra-gen-snapshot-options`
+  are kept.
+- `trace auto` reads a log with several crashes, each with the symbols of its own
+  build. A crash of an unknown build stays as it is, and the exit code is 71.
+  **Changed:** with `--json` it prints `builds`, `problems` and `output`.
+- `trace.build_id_pattern` reads logs in your app's own format, also with frames
+  that hold only an address.
+- **Changed:** `trace <id>` refuses a crash that names another build id, unless
+  you pass `--force`.
+
+Releases:
+
+- `version major|minor|patch|build|1.2.0+7` raises the version in
+  `pubspec.yaml`, always with a higher code. `--commit` and `--tag` are optional;
+  it never pushes.
+- `changelogs` names a changelog for each language; `publish` takes the notes from
+  the section of the version. A missing section is an error, and so are notes
+  over Google Play's 500 characters.
+- `publish <id> --to github` creates a GitHub release through the `gh` command
+  line tool: a draft, or a real one with `--yes`. It uploads the built files,
+  `SHA256SUMS` and, with `github.update_file`, an `update.json` that an app can
+  read to find new versions of itself (`doc/update-file.md`). Symbols are never
+  uploaded.
 
 ## 0.2.2 - 2026-10-06
 

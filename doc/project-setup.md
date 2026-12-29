@@ -29,6 +29,13 @@ ledger (`entry_point` column), so builds never overwrite each other. Put
 default entry point keeps the plain names. Entry points can also be edited in
 the settings screen.
 
+## Monorepos
+
+In a pub workspace or a folder with `melos.yaml` the menu lists the Flutter apps in
+it (folders with a `pubspec.yaml` and a platform folder) and asks which one you
+mean; a single app is used at once. Commands for scripts need `-C apps/shop` when
+there are several. Each app has its own config, builds and ledger.
+
 ## Set up from the project
 
 `flutter_buildkit autoconfig` (or **Set up from this project** in the menu)
@@ -39,6 +46,7 @@ reloads the app. It detects:
 |---|---|
 | Gradle product flavors, Xcode schemes, `flutter_flavorizr`, `--flavor` in `.vscode/launch.json` | the flavors, with a matching `main_<flavor>.dart` (anywhere in the project) as the entry point |
 | the define file launch.json uses, or `config/<flavor>.json`, `env/<flavor>.json`, ... (matched loosely: `preprod` finds `pre_prod.json`) | `dart_define_file` |
+| `flavorDimensions` | the combined flavors, such as `devFree` |
 | `applicationId` (and suffix) per flavor | `package_name` |
 | `google-services.json` | `firebase_app_id` (when `firebase_crashlytics` is used) |
 | other Dart files with a `main()`, anywhere in the project | `entry_points` |

@@ -107,6 +107,8 @@ android {
         '--build-number=42',
         '--obfuscate',
         '--split-debug-info=/s',
+        '--extra-gen-snapshot-options=--save-obfuscation-map='
+            '${p.join(p.dirname('/s'), 'names.json')}',
       ]);
     });
 

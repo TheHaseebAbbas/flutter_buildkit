@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:path/path.dart' as p;
 
+import 'build_plan.dart';
 import 'config.dart';
 import 'entry_points.dart';
 import 'flutter_project.dart';
@@ -10,8 +11,11 @@ import 'ledger/ledger.dart';
 import 'model/build_options.dart';
 import 'model/build_record.dart';
 import 'services/build_manager.dart';
+import 'services/crash_log.dart';
 import 'services/doctor.dart';
+import 'release_notes.dart';
 import 'services/flutter_builder.dart';
+import 'services/github_publisher.dart';
 import 'services/maintenance.dart';
 import 'services/play_publisher.dart';
 import 'services/pre_build.dart';
@@ -19,6 +23,7 @@ import 'services/process_runner.dart';
 import 'services/symbol_uploader.dart';
 import 'services/symbolicator.dart';
 import 'ui/console.dart';
+import 'versioning.dart';
 import 'ui/launch_screen.dart';
 import 'ui/settings_screen.dart';
 import 'ui/table.dart';
@@ -120,6 +125,7 @@ class App {
           'VS Code launch.json',
           'Check setup (doctor)',
           'Check ledger against disk',
+          'Publish to GitHub Releases',
         ],
         hints: [
           'APK / AAB / IPA, many flavors at once',
@@ -136,6 +142,7 @@ class App {
           'run configs per flavor, entry point and mode',
           'Flutter, JDK, Android SDK, CLIs, Play key, disk',
           'missing or changed files, orphan folders',
+          'files, checksums and update file; a draft unless you say so',
         ],
         backLabel: 'Quit',
       );
@@ -170,11 +177,15 @@ class App {
             await _doctor();
           case 13:
             await _verify();
+          case 14:
+            await _gitHub();
         }
       } on Object catch (e) {
         if (e is! BuildException &&
             e is! PreBuildException &&
             e is! PlayException &&
+            e is! GitHubException &&
+            e is! VersionException &&
             e is! SymbolUploadException &&
             e is! TraceException &&
             e is! LedgerException &&
@@ -190,6 +201,18 @@ class App {
 
   Future<void> _build() async {
     console.heading('Build');
+
+    if (config.profiles.isNotEmpty) {
+      final names = config.profiles.keys.toList();
+      final pick = await console.choose(
+          'Build what?', [...names, 'Choose everything myself'],
+          backLabel: 'Cancel');
+      if (pick == null) return;
+      if (pick < names.length) {
+        return _runBuilds([profileRequest(config, project, names[pick])],
+            defaultPreBuildSteps(config, availablePreBuildSteps(project)));
+      }
+    }
 
     // Flavors (multi select, "a" ticks all).
     final flavors = project.flavors;
@@ -260,7 +283,9 @@ class App {
     }
 
     final types = ArtifactType.values
-        .where((t) => t != ArtifactType.ipa || Platform.isMacOS)
+        .where((t) =>
+            t.refusalOn(Platform.operatingSystem) == null &&
+            (!t.isFolder || project.supports(t)))
         .toList();
     final typePicks = await console.chooseMany(
       'Outputs',
@@ -345,18 +370,29 @@ class App {
             for (final mode in chosenModes)
               _request(flavor, entry, type, mode, name, code,
                   obfuscate: obfuscate,
-                  splitPerAbi: splitPerAbi,
+                  splitPerAbi: splitPerAbi && type == ArtifactType.apk,
                   extraBuildArgs: extraBuildArgs),
     ];
 
+    await _runBuilds(requests, preSteps);
+  }
+
+  Future<void> _runBuilds(
+      List<BuildRequest> requests, List<PreBuildStep> preSteps) async {
+    final first = requests.first;
     console
       ..heading('Plan')
       ..kv('App', project.appName)
-      ..kv('Version', '$name+$code')
-      ..kv('Obfuscate', obfuscate ? 'yes (release/profile)' : 'no')
-      ..kv('Split ABI', splitPerAbi ? 'yes (APK)' : 'no')
+      ..kv('Version', '${first.versionName}+${first.versionCode}')
+      ..kv('Obfuscate', first.obfuscate ? 'yes (release/profile)' : 'no')
+      ..kv('Split ABI', requests.any((r) => r.splitPerAbi) ? 'yes (APK)' : 'no')
+      ..kv(
+          'Processors',
+          first.abis.isEmpty
+              ? 'Flutter default'
+              : first.abis.map((a) => a.name).join(', '))
       ..kv('Extra args',
-          extraBuildArgs.isEmpty ? 'none' : extraBuildArgs.join(' '))
+          first.extraArgs.isEmpty ? 'none' : first.extraArgs.join(' '))
       ..kv(
           'Before',
           preSteps.isEmpty
@@ -386,11 +422,10 @@ class App {
     final done = <BuildRecord>[];
     final failed = <String>[];
     for (final r in requests) {
-      final label = '${r.flavor ?? 'default'} ${r.mode.name} ${r.type.name}'
-          '${r.entryPoint == null ? '' : ' ${r.entryPoint}'}';
+      final label = r.label;
       console.heading('Building $label');
       try {
-        done.add(await builder.build(_withPreBuild(r, ran)));
+        done.add(await builder.build(r.withPreBuild(ran)));
       } on BuildException catch (e) {
         failed.add('$label: $e');
         console.error('$e');
@@ -426,30 +461,13 @@ class App {
       versionCode: code,
       obfuscate: obfuscate,
       splitPerAbi: splitPerAbi,
+      abis: config.abis,
       extraArgs: [...extraBuildArgs, ...fc.extraArgs],
       packageName: type.isAndroid
           ? (fc.packageName ?? project.packageName(flavor))
           : null,
     );
   }
-
-  BuildRequest _withPreBuild(BuildRequest r, List<String> steps) =>
-      BuildRequest(
-        type: r.type,
-        mode: r.mode,
-        flavor: r.flavor,
-        target: r.target,
-        entryPoint: r.entryPoint,
-        dartDefineFile: r.dartDefineFile,
-        versionName: r.versionName,
-        versionCode: r.versionCode,
-        obfuscate: r.obfuscate,
-        splitPerAbi: r.splitPerAbi,
-        extraArgs: r.extraArgs,
-        packageName: r.packageName,
-        preBuild: steps,
-        notes: r.notes,
-      );
 
   // ---- list and details --------------------------------------------------
 
@@ -460,7 +478,9 @@ class App {
         BuildStatus.published => console.style.green(r.statusLabel),
         BuildStatus.uploaded => console.style.blue(r.statusLabel),
         BuildStatus.built => r.statusLabel,
-        BuildStatus.failed => console.style.red(r.statusLabel),
+        BuildStatus.failed ||
+        BuildStatus.rejected =>
+          console.style.red(r.statusLabel),
       };
 
   static String _when(BuildRecord r) => r.createdAt
@@ -654,7 +674,7 @@ class App {
     final marking = action == 0;
     final picks = await _pickMany(
       marking ? 'Mark which builds as published?' : 'Clear which builds?',
-      where: (r) => !r.isFailed && (marking ? !r.isPublished : r.isPublished),
+      where: (r) => r.isUsable && (marking ? !r.isPublished : r.isPublished),
     );
     if (picks == null) return;
     for (final r in picks) {
@@ -670,7 +690,7 @@ class App {
 
   Future<void> _play() async {
     final r = await _pickOne('Upload which build to Google Play?',
-        where: (r) => r.type == ArtifactType.aab && !r.isFailed);
+        where: (r) => r.type == ArtifactType.aab && r.isUsable);
     if (r == null) return;
     final tracks = ['internal', 'alpha', 'beta', 'production'];
     final defaultIndex = tracks.indexOf(config.play.defaultTrack);
@@ -747,6 +767,30 @@ class App {
     }
     await publisher.markUploaded(r, track: track);
     console.success('Marked as uploaded to the $track track.');
+  }
+
+  Future<void> _gitHub() async {
+    final repo = config.github.repo;
+    if (repo == null) {
+      console.out('Set github.repo in the config first.');
+      return;
+    }
+    final r = await _pickOne('Publish which build to $repo?',
+        where: (r) =>
+            r.isUsable && r.mode == BuildMode.release && !r.artifactsDeleted);
+    if (r == null) return;
+    final how = await console.choose(
+        'How?', ['Draft (publish it on GitHub)', 'Publish now, for everyone'],
+        defaultIndex: 0, backLabel: 'Cancel');
+    if (how == null) return;
+    if (how == 1 && !await console.confirm('Publish ${r.version} to $repo?')) {
+      return;
+    }
+    final updated =
+        await GitHubPublisher(config: config, ledger: ledger, log: console.out)
+            .publish(r,
+                draft: how == 0, notes: releaseNotes(config, r.versionName));
+    console.success('${updated.githubUrl}');
   }
 
   Future<void> _symbols() async {
@@ -878,16 +922,18 @@ class App {
       kind = kinds[i];
     }
 
-    final result = await symbolicator.trace(r, text, kind: kind);
+    final result =
+        await symbolicator.trace(r, expandAddresses(text), kind: kind);
+    final output = showNames(result.output, hiddenNames(ledger, r));
     console
       ..heading('De-obfuscated trace (${kind.name})')
-      ..out(result.output.isEmpty ? '(no output)' : result.output);
+      ..out(output.isEmpty ? '(no output)' : output);
     if (result.exitCode != 0) {
       console.warn('The tool exited with code ${result.exitCode}.');
     }
     final save = await console.ask('Save to a file (Enter to skip)');
     if (save != null && save.isNotEmpty) {
-      File(save).writeAsStringSync('${result.output}\n');
+      File(save).writeAsStringSync('$output\n');
       console.success('Wrote $save');
     }
   }

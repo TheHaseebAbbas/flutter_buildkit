@@ -28,7 +28,7 @@ full steps.
 | [`ledger_and_exports/`](ledger_and_exports) | The ledger, CSV / TSV / JSON export | `dart run example/ledger_and_exports/ledger_and_exports.dart` |
 | [`symbols_and_traces/`](symbols_and_traces) | Symbol uploads and crash traces | `dart run example/symbols_and_traces/symbols_and_traces.dart` |
 | [`vscode_and_autoconfig/`](vscode_and_autoconfig) | Project detection, entry points, `launch.json` | `dart run example/vscode_and_autoconfig/autoconfig.dart` and `.../vscode_launch.dart` |
-| [`cli_and_ui/`](cli_and_ui) | CLI commands and the prompt toolkit | `dart run example/cli_and_ui/cli_walkthrough.dart` and `.../scripted_console.dart` |
+| [`cli_and_ui/`](cli_and_ui) | CLI commands | `dart run example/cli_and_ui/cli_walkthrough.dart` |
 
 Every file starts with a comment saying what it shows and how to run it, and
 prints titled sections, so the output reads like a walkthrough.
@@ -269,12 +269,6 @@ old file is kept once as `launch.json.bak`, and an invalid file is left alone.
 on the demo project: `list`, `export csv`, `init`, `config` and a failing
 `export`. The interactive commands (menu, `autoconfig`, `vscode`, `settings`)
 are listed at the end.
-
-**`scripted_console.dart`** uses the prompt toolkit without a terminal.
-`Console` accepts `readLine` and `write` callbacks, so `choose`, `chooseMany`,
-`ask` and `confirm` can be answered from a list, which is also how the library
-tests its menus. It also shows `parseNumberList`, `renderTable`, `formatBytes`
-and `Style` (which honours `NO_COLOR`).
 
 ## Using the CLI in your own project
 

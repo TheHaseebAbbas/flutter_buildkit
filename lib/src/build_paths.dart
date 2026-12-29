@@ -50,6 +50,7 @@ class BuildNaming {
     required this.time,
     required this.type,
     this.entry,
+    this.profile,
   });
 
   /// Name of the app.
@@ -75,6 +76,9 @@ class BuildNaming {
 
   /// Name of the entry point (e.g. `admin`); null for the default one.
   final String? entry;
+
+  /// Config profile, or null.
+  final String? profile;
 }
 
 /// Thrown when a name or folder template is invalid.
@@ -114,6 +118,7 @@ class PathTemplate {
     'month',
     'type',
     'entry',
+    'profile',
   ];
 
   /// The normalized template text.
@@ -173,6 +178,9 @@ class PathTemplate {
       'month': two(t.month),
       'type': n.type.extension,
       'entry': n.entry == null ? '' : BuildPaths.sanitize(n.entry!),
+      'profile': n.profile == null
+          ? BuildPaths.defaultFlavor
+          : BuildPaths.sanitize(n.profile!),
     };
     var out = source.replaceAllMapped(
         RegExp(r'\{(\w+)\}'), (m) => values[m.group(1)] ?? '');

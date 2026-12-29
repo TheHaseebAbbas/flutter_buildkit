@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:args/args.dart';
 import 'package:flutter_buildkit/flutter_buildkit.dart';
 import 'package:flutter_buildkit/src/app.dart';
+import 'package:flutter_buildkit/src/ui/console.dart';
 import 'package:flutter_buildkit/src/ui/windows_console.dart';
 import 'package:path/path.dart' as p;
 
@@ -23,6 +24,8 @@ Commands:
 
 Commands for scripts and CI (no prompts; see "Exit codes"):
   build    Build: --flavor dev,prod --type aab --mode release [--version-name 1.2.0 --build-number 42]
+           or a profile from the config: build beta-staging [--dry-run]
+  version  Raise the version in pubspec.yaml: version <major|minor|patch|build|1.2.0+7> [--commit] [--tag]
   publish  Upload an AAB to Google Play: publish <id|latest> --track internal [--release-status draft]
   mark     Mark builds as published: mark <id...> [--clear]
   symbols  Upload debug symbols: symbols <id|latest> --to crashlytics,sentry
@@ -109,9 +112,30 @@ Future<int> _main(List<String> arguments) async {
 }
 
 Future<int> _run(ArgResults args, ArgParser parser) async {
-  final projectDir = p.normalize(p.absolute(args['project'] as String));
-  final project = FlutterProject(projectDir);
+  var projectDir = p.normalize(p.absolute(args['project'] as String));
   final command = args.rest.isEmpty ? null : args.rest.first;
+  final apps = appsInWorkspace(projectDir);
+  if (apps.isNotEmpty) {
+    var pick = 0;
+    if (apps.length > 1) {
+      if (!_interactive.contains(command) || !stdin.hasTerminal) {
+        stderr.writeln('$projectDir holds several apps; name one:\n'
+            '${apps.map((a) => '  -C ${p.join(args['project'] as String, a)}').join('\n')}');
+        return ExitCodes.noProject;
+      }
+      try {
+        final i = await Console(mode: _ui(args))
+            .choose('Which app?', apps, backLabel: 'Quit');
+        if (i == null) return 0;
+        pick = i;
+      } on ConsoleAbort {
+        return ExitCodes.interrupted;
+      }
+    }
+    projectDir = p.join(projectDir, apps[pick]);
+    stderr.writeln('Using ${apps[pick]}.');
+  }
+  final project = FlutterProject(projectDir);
 
   if (command == 'init') {
     final target = File(p.join(projectDir, AppConfig.fileNames.first));
@@ -159,43 +183,35 @@ Future<int> _run(ArgResults args, ArgParser parser) async {
 
     switch (command) {
       case null:
-        final ui = UiMode.parse(
-            args['ui'] as String? ?? Platform.environment['FBK_UI']);
         await App(
                 project: project,
                 config: config,
                 ledger: ledger,
-                console: Console(mode: ui),
+                console: Console(mode: _ui(args)),
                 ledgerOverride: args['ledger'] as String?)
             .run();
       case 'autoconfig':
-        final ui = UiMode.parse(
-            args['ui'] as String? ?? Platform.environment['FBK_UI']);
         await App(
                 project: project,
                 config: config,
                 ledger: ledger,
-                console: Console(mode: ui),
+                console: Console(mode: _ui(args)),
                 ledgerOverride: args['ledger'] as String?)
             .setUpFromProject();
       case 'vscode':
-        final ui = UiMode.parse(
-            args['ui'] as String? ?? Platform.environment['FBK_UI']);
         await App(
                 project: project,
                 config: config,
                 ledger: ledger,
-                console: Console(mode: ui),
+                console: Console(mode: _ui(args)),
                 ledgerOverride: args['ledger'] as String?)
             .createLaunchJson();
       case 'settings':
-        final ui = UiMode.parse(
-            args['ui'] as String? ?? Platform.environment['FBK_UI']);
         await App(
                 project: project,
                 config: config,
                 ledger: ledger,
-                console: Console(mode: ui),
+                console: Console(mode: _ui(args)),
                 ledgerOverride: args['ledger'] as String?)
             .editSettings();
       case 'config':
@@ -210,7 +226,8 @@ Future<int> _run(ArgResults args, ArgParser parser) async {
             'export' ||
             'doctor' ||
             'verify' ||
-            'prune':
+            'prune' ||
+            'version':
         return await Cli(
                 ledger: ledger,
                 project: project,
@@ -234,6 +251,11 @@ Future<int> _run(ArgResults args, ArgParser parser) async {
   }
 }
 
+const _interactive = {null, 'settings', 'autoconfig', 'vscode'};
+
+UiMode _ui(ArgResults args) =>
+    UiMode.parse(args['ui'] as String? ?? Platform.environment['FBK_UI']);
+
 /// True when [config] may run. A config that names executables is shown to
 /// the user once (per project and per set of commands).
 Future<bool> _trusted(
@@ -251,15 +273,12 @@ Future<bool> _trusted(
   for (final l in lines) {
     stderr.writeln('  $l');
   }
-  const interactive = {null, 'settings', 'autoconfig', 'vscode'};
-  if (!interactive.contains(command) || !stdin.hasTerminal) {
+  if (!_interactive.contains(command) || !stdin.hasTerminal) {
     stderr.writeln('Review them, then run once with --trust-config '
         '(or set FBK_TRUST_CONFIG=1).');
     return false;
   }
-  final ui =
-      UiMode.parse(args['ui'] as String? ?? Platform.environment['FBK_UI']);
-  final ok = await Console(mode: ui).confirm('Trust this config?');
+  final ok = await Console(mode: _ui(args)).confirm('Trust this config?');
   if (ok) trust.trust(config);
   return ok;
 }

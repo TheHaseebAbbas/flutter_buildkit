@@ -6,6 +6,7 @@ import 'package:yaml/yaml.dart';
 
 import 'dart_entries.dart';
 import 'launch_json.dart';
+import 'model/build_options.dart';
 
 /// `version: 1.2.3+45` from pubspec.yaml.
 class PubspecVersion {
@@ -86,6 +87,10 @@ class FlutterProject {
     final flutter = _pubspec()['flutter'];
     return flutter is Map && flutter['generate'] == true;
   }
+
+  /// Whether the project has the platform folder that [type] needs.
+  bool supports(ArtifactType type) =>
+      Directory(p.join(dir, type.platform)).existsSync();
 
   /// The pubspec `name`, or the directory name when it has none.
   String get appName => (_pubspec()['name'] as String?) ?? p.basename(dir);
@@ -310,6 +315,37 @@ class FlutterProject {
   }
 }
 
+/// The Flutter apps in the monorepo at [dir], as paths relative to it: a pub
+/// workspace or a folder with `melos.yaml` that is not an app itself. Empty for
+/// any other folder.
+List<String> appsInWorkspace(String dir) {
+  bool isApp(String d) =>
+      File(p.join(d, 'pubspec.yaml')).existsSync() &&
+      ArtifactType.values.any(FlutterProject(d).supports);
+  final root = FlutterProject(dir);
+  final isWorkspace = File(p.join(dir, 'melos.yaml')).existsSync() ||
+      root.isFlutterProject && root._pubspec()['workspace'] is List;
+  if (!isWorkspace || isApp(dir)) return const [];
+  final apps = <String>[];
+  // shortcut: looks four folders deep, read the package globs when a monorepo
+  // nests its apps deeper.
+  void scan(Directory folder, int depth) {
+    for (final d
+        in folder.listSync(followLinks: false).whereType<Directory>()) {
+      final name = p.basename(d.path);
+      if (name.startsWith('.') ||
+          const {'build', 'app_builds', 'node_modules'}.contains(name)) {
+        continue;
+      }
+      if (isApp(d.path)) apps.add(p.relative(d.path, from: dir));
+      if (depth < 4) scan(d, depth + 1);
+    }
+  }
+
+  scan(Directory(dir), 1);
+  return apps..sort();
+}
+
 /// Flavor names (and application ids) declared in `productFlavors { }`,
 /// for both Groovy (`dev { }`) and Kotlin DSL (`create("dev") { }`).
 List<GradleFlavor> parseGradleFlavors(String gradle) {
@@ -319,7 +355,7 @@ List<GradleFlavor> parseGradleFlavors(String gradle) {
   final defaultId = parseDefaultApplicationId(source);
   final entry = RegExp(
       r'''(?:(?:create|register|maybeCreate)\s*\(\s*["']([\w-]+)["']\s*\)|\b(\w+))\s*\{''');
-  final flavors = <GradleFlavor>[];
+  final flavors = <_RawFlavor>[];
   var searchFrom = 0;
   while (true) {
     final m = entry.firstMatch(block.substring(searchFrom));
@@ -337,16 +373,69 @@ List<GradleFlavor> parseGradleFlavors(String gradle) {
     if (const {'all', 'configureEach', 'named', 'getByName'}.contains(name)) {
       continue;
     }
-    final id = _stringProp(source, body, 'applicationId');
-    final suffix = _stringProp(source, body, 'applicationIdSuffix');
-    flavors.add(GradleFlavor(name,
-        applicationId: id ??
-            (defaultId != null && suffix != null
-                ? '$defaultId$suffix'
-                : defaultId)));
+    flavors.add((
+      name: name,
+      id: _stringProp(source, body, 'applicationId'),
+      suffix: _stringProp(source, body, 'applicationIdSuffix'),
+      dimension: _stringProp(source, body, 'dimension'),
+    ));
   }
-  return flavors;
+  // With several dimensions Flutter builds one flavor of each together, named
+  // in the order in which Gradle lists the dimensions: devFree.
+  final dimensions = [
+    for (final d in _dimensions(source))
+      if (flavors.any((f) => f.dimension == d)) d,
+  ];
+  var combined = <List<_RawFlavor>>[
+    if (dimensions.length < 2)
+      for (final f in flavors) [f]
+    else
+      [],
+  ];
+  for (final d in dimensions.length < 2 ? const <String>[] : dimensions) {
+    combined = [
+      for (final before in combined)
+        for (final f in flavors)
+          if (f.dimension == d) [...before, f],
+    ];
+  }
+  return [
+    for (final parts in combined)
+      GradleFlavor(
+        parts.first.name +
+            parts
+                .skip(1)
+                .map((f) => f.name[0].toUpperCase() + f.name.substring(1))
+                .join(),
+        applicationId: _applicationId(defaultId, parts),
+      ),
+  ];
 }
+
+typedef _RawFlavor = ({
+  String name,
+  String? id,
+  String? suffix,
+  String? dimension
+});
+
+/// The id of the first flavor that sets one, else the default, with the
+/// suffix of every flavor.
+String? _applicationId(String? defaultId, List<_RawFlavor> parts) {
+  final id =
+      parts.map((f) => f.id).whereType<String>().firstOrNull ?? defaultId;
+  return id == null ? null : id + parts.map((f) => f.suffix ?? '').join();
+}
+
+/// Names in `flavorDimensions`, in Groovy or Kotlin, in one or more lines.
+List<String> _dimensions(String source) => [
+      for (final m in RegExp(r'\bflavorDimensions\b(?:\.add(?:All)?)?\s*'
+              r'(?:\+?=\s*|\(\s*)?(?:(?:mutable)?[lL]istOf\s*)?[(\[]*\s*'
+              r'''((?:["'][\w-]+["']\s*,?\s*)+)''')
+          .allMatches(source))
+        for (final name in RegExp(r'[\w-]+').allMatches(m.group(1)!))
+          name.group(0)!,
+    ];
 
 /// `applicationId` inside `defaultConfig { }`.
 String? parseDefaultApplicationId(String gradle) {

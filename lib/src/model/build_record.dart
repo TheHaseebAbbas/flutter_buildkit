@@ -7,6 +7,7 @@ class BuildArtifact {
     required this.path,
     required this.sizeBytes,
     required this.sha256,
+    this.abis = const [],
   });
 
   /// Path relative to the ledger's root folder.
@@ -18,15 +19,23 @@ class BuildArtifact {
   /// Hex SHA-256 digest of the file; empty when unknown.
   final String sha256;
 
+  /// Android processors it has code for, e.g. `arm64-v8a`; empty when unknown.
+  final List<String> abis;
+
   /// Returns the JSON form stored in the ledger.
-  Map<String, Object?> toJson() =>
-      {'path': path, 'sizeBytes': sizeBytes, 'sha256': sha256};
+  Map<String, Object?> toJson() => {
+        'path': path,
+        'sizeBytes': sizeBytes,
+        'sha256': sha256,
+        if (abis.isNotEmpty) 'abis': abis,
+      };
 
   /// Reads an artifact from its ledger JSON; missing size and digest default to 0 and empty.
   factory BuildArtifact.fromJson(Map<String, Object?> json) => BuildArtifact(
         path: json['path']! as String,
         sizeBytes: (json['sizeBytes'] as num?)?.toInt() ?? 0,
         sha256: json['sha256'] as String? ?? '',
+        abis: [for (final a in (json['abis'] as List?) ?? const []) '$a'],
       );
 }
 
@@ -96,6 +105,9 @@ abstract final class SymbolTargets {
 enum BuildStatus {
   /// The build did not finish; only its log is kept.
   failed('failed'),
+
+  /// Built, but a release check found a problem; must not be released.
+  rejected('rejected'),
 
   /// Built and stored; not released anywhere.
   built('built'),
@@ -193,7 +205,9 @@ class BuildEvent {
     return switch (kind) {
       'built' => 'built',
       'build_failed' => 'build failed$n',
+      'rejected' => 'built, but rejected by a check$n',
       'uploaded' => 'uploaded to Google Play$n',
+      'github_release' => 'GitHub release$n',
       'published' => 'marked published',
       'unpublished' => 'unmarked as published',
       'symbols_uploaded' => 'debug symbols uploaded$n',
@@ -235,6 +249,7 @@ class BuildRecord {
     this.packageName,
     this.target,
     this.entryPoint,
+    this.profile,
     this.symbolsDir,
     this.mappingFile,
     this.obfuscated = false,
@@ -244,12 +259,14 @@ class BuildRecord {
     this.durationMs,
     this.publishedAt,
     this.play,
+    this.githubUrl,
     this.symbolUploads = const {},
     this.preBuild = const [],
     this.artifactsDeletedAt,
     this.history = const [],
     this.notes,
     this.failure,
+    this.rejections = const [],
     this.command,
     this.signing,
     this.buildIds = const {},
@@ -289,6 +306,9 @@ class BuildRecord {
   /// Name of the entry point (e.g. `admin`), when the build used a named one.
   final String? entryPoint;
 
+  /// Config profile it was built from; null for none.
+  final String? profile;
+
   /// Folder holding this build, relative to the ledger's root folder.
   final String outputDir;
 
@@ -322,6 +342,9 @@ class BuildRecord {
   /// Google Play upload details; null if never uploaded.
   final PlayUpload? play;
 
+  /// Page of its GitHub release, which may be a draft; null if there is none.
+  final String? githubUrl;
+
   /// Tool name ([SymbolTargets]) to upload time.
   final Map<String, DateTime> symbolUploads;
 
@@ -354,6 +377,9 @@ class BuildRecord {
   /// keeps only its `build.log`.
   final BuildFailure? failure;
 
+  /// Problems the release checks found; a build with any must not be released.
+  final List<String> rejections;
+
   /// The `flutter build` command line that was run, when known.
   final String? command;
 
@@ -366,6 +392,12 @@ class BuildRecord {
   /// Whether the build did not finish; see [failure].
   bool get isFailed => failure != null;
 
+  /// Whether a release check rejected the finished build.
+  bool get isRejected => rejections.isNotEmpty;
+
+  /// Whether the build finished and no check rejected it.
+  bool get isUsable => !isFailed && !isRejected;
+
   /// Whether the build was marked published.
   bool get isPublished => publishedAt != null;
 
@@ -375,13 +407,14 @@ class BuildRecord {
   /// Published or uploaded to Google Play. A released build keeps its
   /// ledger entry, debug symbols and mappings forever, so crashes from the
   /// field can still be traced; only its APK/AAB/IPA files may be deleted.
-  bool get isReleased => isPublished || isOnPlay;
+  bool get isReleased => isPublished || isOnPlay || githubUrl != null;
 
   /// Whether a delete keeps this build's symbols and row, by the rules in
   /// [retainOn]: `published` (marked published), `play` (any Play upload) or
   /// the name of a Play track the build was uploaded to.
   bool isRetainedBy(Set<String> retainOn) =>
-      (isPublished && retainOn.contains('published')) ||
+      // A draft on GitHub can be published there without this tool.
+      ((isPublished || githubUrl != null) && retainOn.contains('published')) ||
       (isOnPlay &&
           (retainOn.contains('play') || retainOn.contains(play!.track)));
 
@@ -396,9 +429,13 @@ class BuildRecord {
   /// The most advanced state: published, else uploaded to Play, else built.
   BuildStatus get status => isFailed
       ? BuildStatus.failed
-      : isPublished
-          ? BuildStatus.published
-          : (isOnPlay ? BuildStatus.uploaded : BuildStatus.built);
+      : isRejected
+          ? BuildStatus.rejected
+          : isPublished
+              ? BuildStatus.published
+              : (isOnPlay || githubUrl != null
+                  ? BuildStatus.uploaded
+                  : BuildStatus.built);
 
   /// [status] in words, e.g. `published (Play internal, completed)`.
   String get statusLabel {
@@ -407,9 +444,11 @@ class BuildRecord {
         : 'Play ${play!.track}${play!.releaseStatus == null ? '' : ', ${play!.releaseStatus}'}';
     return switch (status) {
       BuildStatus.failed => 'failed (exit code ${failure!.exitCode})',
+      BuildStatus.rejected => 'rejected (${rejections.join('; ')})',
       BuildStatus.published =>
         onPlay.isEmpty ? 'published' : 'published ($onPlay)',
-      BuildStatus.uploaded => 'uploaded to $onPlay',
+      BuildStatus.uploaded =>
+        onPlay.isEmpty ? 'on GitHub' : 'uploaded to $onPlay',
       BuildStatus.built => 'built, not released',
     };
   }
@@ -460,7 +499,9 @@ class BuildRecord {
     if (history.isNotEmpty) return history;
     return ([
       BuildEvent(
-          createdAt, isFailed ? 'build_failed' : 'built', failure?.message),
+          createdAt,
+          isFailed ? 'build_failed' : (isRejected ? 'rejected' : 'built'),
+          failure?.message ?? (isRejected ? rejections.join('; ') : null)),
       if (play != null)
         BuildEvent(play!.uploadedAt, 'uploaded', play!.eventNote),
       if (publishedAt != null) BuildEvent(publishedAt!, 'published'),
@@ -486,6 +527,7 @@ class BuildRecord {
     bool clearPublished = false,
     PlayUpload? play,
     bool clearPlay = false,
+    String? githubUrl,
     Map<String, DateTime>? symbolUploads,
     DateTime? artifactsDeletedAt,
     bool clearSymbols = false,
@@ -498,6 +540,8 @@ class BuildRecord {
       if (publishedAt != null && this.publishedAt == null)
         BuildEvent(publishedAt, 'published'),
       if (play != null) BuildEvent(play.uploadedAt, 'uploaded', play.eventNote),
+      if (githubUrl != null && githubUrl != this.githubUrl)
+        BuildEvent(now, 'github_release', githubUrl),
       if (symbolUploads != null)
         for (final e in symbolUploads.entries)
           if (!this.symbolUploads.containsKey(e.key) ||
@@ -520,6 +564,7 @@ class BuildRecord {
       createdAt: createdAt,
       target: target,
       entryPoint: entryPoint,
+      profile: profile,
       outputDir: outputDir,
       artifacts: artifacts,
       symbolsDir: clearSymbols ? null : symbolsDir,
@@ -531,12 +576,14 @@ class BuildRecord {
       durationMs: durationMs,
       publishedAt: clearPublished ? null : (publishedAt ?? this.publishedAt),
       play: clearPlay ? null : (play ?? this.play),
+      githubUrl: githubUrl ?? this.githubUrl,
       symbolUploads: symbolUploads ?? this.symbolUploads,
       preBuild: preBuild,
       artifactsDeletedAt: artifactsDeletedAt ?? this.artifactsDeletedAt,
       history: added.isEmpty ? history : [...events, ...added],
       notes: notes ?? this.notes,
       failure: failure,
+      rejections: rejections,
       command: command,
       signing: signing,
       buildIds: buildIds,
@@ -557,6 +604,7 @@ class BuildRecord {
         'createdAt': createdAt.toUtc().toIso8601String(),
         if (target != null) 'target': target,
         if (entryPoint != null) 'entryPoint': entryPoint,
+        if (profile != null) 'profile': profile,
         'outputDir': outputDir,
         'artifacts': [for (final a in artifacts) a.toJson()],
         if (symbolsDir != null) 'symbolsDir': symbolsDir,
@@ -576,6 +624,7 @@ class BuildRecord {
         if (publishedAt != null)
           'publishedAt': publishedAt!.toUtc().toIso8601String(),
         if (play != null) 'play': play!.toJson(),
+        if (githubUrl != null) 'githubUrl': githubUrl,
         // Always written: its presence marks the newer format.
         'symbolUploads': {
           for (final e in symbolUploads.entries)
@@ -587,6 +636,7 @@ class BuildRecord {
           'artifactsDeletedAt': artifactsDeletedAt!.toUtc().toIso8601String(),
         if (notes != null) 'notes': notes,
         if (failure != null) 'failure': failure!.toJson(),
+        if (rejections.isNotEmpty) 'rejections': rejections,
         if (command != null) 'command': command,
         if (signing != null) 'signing': signing!.toJson(),
         if (buildIds.isNotEmpty) 'buildIds': buildIds,
@@ -617,6 +667,7 @@ class BuildRecord {
       createdAt: DateTime.parse(json['createdAt']! as String),
       target: json['target'] as String?,
       entryPoint: json['entryPoint'] as String?,
+      profile: json['profile'] as String?,
       outputDir: json['outputDir']! as String,
       artifacts: [
         for (final a in (json['artifacts'] as List?) ?? const [])
@@ -633,6 +684,7 @@ class BuildRecord {
       play: play == null
           ? null
           : PlayUpload.fromJson(play.cast<String, Object?>()),
+      githubUrl: json['githubUrl'] as String?,
       symbolUploads: {
         for (final e in symbols.entries)
           e.key: DateTime.parse(e.value! as String),
@@ -652,6 +704,9 @@ class BuildRecord {
           ? null
           : BuildFailure.fromJson(
               (json['failure']! as Map).cast<String, Object?>()),
+      rejections: [
+        for (final r in (json['rejections'] as List?) ?? const []) '$r',
+      ],
       command: json['command'] as String?,
       signing: json['signing'] == null
           ? null

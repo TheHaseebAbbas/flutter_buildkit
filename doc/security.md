@@ -1,6 +1,6 @@
 # Security notes
 
-* **The config runs commands.** `flutter`, `crashlytics.cli`, `sentry.cli`,
+* **The config runs commands.** `flutter`, `hooks`, `github.cli`, `crashlytics.cli`, `sentry.cli`,
   `android.retrace` and `android.ndk_stack` name programs the tool starts.
   Treat `flutter_buildkit.yaml` in a repository you cloned like a Makefile:
   read it before running the tool there. The menu shows these commands and
@@ -15,6 +15,10 @@
   outside the project. `config` prints only `set (N chars)` for secrets. The
   Sentry token reaches `sentry-cli` through its environment, never on the
   command line.
+* **GitHub Releases** go through `gh` and its own sign-in; this package never
+  sees a token. Only built files, checksums and the update file are uploaded,
+  never symbols, mappings or the map of hidden names. Releases are drafts
+  unless you pass `--yes`.
 * **What is sent where.** Google Play: the AAB, the R8 mapping (if enabled)
   and release notes, using the service account. Crashlytics and Sentry: the
   symbol files of the chosen build, through their own CLIs. Nothing else

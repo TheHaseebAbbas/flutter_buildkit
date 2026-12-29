@@ -230,6 +230,63 @@ void main() {
       expect(ledger.records.single.versionCode, 9);
     });
 
+    test('a profile takes its flavor and overrides it; options win', () async {
+      final config = AppConfig.fromYaml(tmp.path, {
+        'abis': ['x64'],
+        'flavors': {
+          'beta': {
+            'dart_define_file': 'config/prod.json',
+            'package_name': 'com.demo.beta',
+          }
+        },
+        'profiles': {
+          'beta-staging': {
+            'flavor': 'beta',
+            'type': 'aab',
+            'abis': ['arm64', 'arm'],
+            'dart_define_file': 'config/staging.json',
+          }
+        },
+      });
+      final flutter = FakeFlutter(tmp.path);
+      final cli = Cli(
+          ledger: ledger,
+          project: FlutterProject(tmp.path),
+          config: config,
+          runner: flutter,
+          out: out,
+          err: err);
+      expect(
+          await run(['build', 'beta-staging', '--skip-pre-build', '--dry-run'],
+              cli: cli),
+          0);
+      expect(flutter.commands, isEmpty);
+      expect(ledger.records, isEmpty);
+      expect('$out', contains('--dart-define-from-file=config/staging.json'));
+      expect('$out', contains('--target-platform=android-arm64,android-arm'));
+
+      expect(
+          await run([
+            'build',
+            'beta-staging',
+            '--skip-pre-build',
+            '--abi',
+            'arm64',
+            '--build-number',
+            '9'
+          ], cli: cli),
+          0,
+          reason: '$err');
+      final r = ledger.records.single;
+      expect((r.profile, r.flavor, r.versionCode, r.packageName),
+          ('beta-staging', 'beta', 9, 'com.demo.beta'));
+      expect(r.command, endsWith('--target-platform=android-arm64'));
+
+      expect(await run(['build', 'nope'], cli: cli), 64);
+      expect(
+          await run(['build', 'beta-staging', '--flavor', 'x'], cli: cli), 64);
+    });
+
     test('a used version code is reported per app, once', () async {
       File(p.join(tmp.path, 'android/app/build.gradle'))
         ..createSync(recursive: true)
