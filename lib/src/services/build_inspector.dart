@@ -263,6 +263,20 @@ int _compareVersions(String a, String b) {
   return 0;
 }
 
+/// The content of [name] in [zip], or null when it cannot be read.
+Uint8List? zipEntry(File zip, String name) {
+  try {
+    // Read to the end: a reader that is left early keeps the file open.
+    return Uint8List.fromList(
+        _zipEntries(zip, RegExp('^${RegExp.escape(name)}\$'))
+            .toList()
+            .single
+            .$2);
+  } on Object {
+    return null;
+  }
+}
+
 /// The entries of [zip] whose name matches [name], unpacked unless
 /// [namesOnly].
 // shortcut: no ZIP64, add it when an APK or AAB passes 4 GB.

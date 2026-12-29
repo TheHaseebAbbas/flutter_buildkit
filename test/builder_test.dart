@@ -6,6 +6,8 @@ import 'package:flutter_buildkit/flutter_buildkit.dart';
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 
+import 'phase2_test.dart' show elfWithBuildId;
+
 /// Pretends to be flutter: writes the files a release build would produce.
 class FakeFlutter extends ProcessRunner {
   FakeFlutter(this.projectDir, {this.exitCode = 0, this.aab, this.mapping});
@@ -155,6 +157,32 @@ void main() {
     expect(record.signing, isNull);
     expect(record.artifacts.single.sha256, isNotEmpty);
     expect(ledger.records, hasLength(1));
+  });
+
+  test('keeps the small copy of the engine only when it is of this build',
+      () async {
+    final built = elfWithBuildId(List.filled(16, 1));
+    for (final (id, isSmall) in [(1, true), (2, false)]) {
+      final app = p.join(tmp.path, 'build', 'app');
+      File(p.join(app, 'intermediates', 'merged_native_libs', 'devRelease', 'x',
+          'out', 'lib', 'arm64-v8a', 'libflutter.so'))
+        ..createSync(recursive: true)
+        ..writeAsBytesSync([...built, ...List.filled(5000, 1)]);
+      File(p.join(app, 'outputs', 'native-debug-symbols', 'devRelease',
+          'native-debug-symbols.zip'))
+        ..createSync(recursive: true)
+        ..writeAsBytesSync(zipOf('arm64-v8a/libflutter.so.sym',
+            String.fromCharCodes(elfWithBuildId(List.filled(16, id)))));
+      final record = await FlutterBuilder(
+              project: project,
+              config: config,
+              ledger: ledger,
+              runner: FakeFlutter(tmp.path))
+          .build(request);
+      final kept = File(p.join(ledger.resolve(record.symbolsDir!), 'native',
+          'arm64-v8a', 'libflutter.so'));
+      expect(kept.lengthSync(), built.length + (isSmall ? 0 : 5000));
+    }
   });
 
   group('a mapping file older than the build', () {

@@ -924,7 +924,7 @@ class App {
 
     final result =
         await symbolicator.trace(r, expandAddresses(text), kind: kind);
-    final output = showNames(result.output, hiddenNames(ledger, r));
+    final output = showBuildNames(ledger, r, result.output);
     console
       ..heading('De-obfuscated trace (${kind.name})')
       ..out(output.isEmpty ? '(no output)' : output);

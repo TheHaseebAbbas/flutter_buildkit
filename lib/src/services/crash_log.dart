@@ -85,11 +85,24 @@ Map<String, String> hiddenNames(Ledger ledger, BuildRecord build) {
 /// Only the places where Dart writes a type are looked at: `Instance of 'x'`,
 /// `type 'x'` and a line that starts with a type, alone or before a colon.
 /// There a short word can be anything, so that one is marked as a guess.
-String showNames(String text, Map<String, String> names) {
+String showNames(String text, Map<String, String> names) =>
+    _showNames(text, names, sure: true);
+
+/// [text] of a crash of [build] with the names that were hidden in it. A build
+/// for several processors has the map of only one, and others can differ, so
+/// there every name is marked as a guess.
+String showBuildNames(Ledger ledger, BuildRecord build, String text) =>
+    _showNames(text, hiddenNames(ledger, build),
+        sure: build.buildIds.length < 2);
+
+String _showNames(String text, Map<String, String> names,
+    {required bool sure}) {
   if (names.isEmpty) return text;
   String quoted(String line) => line.replaceAllMapped(
       RegExp(r"\b(Instance of|type) '([A-Za-z_$][\w$]*)'"),
-      (m) => "${m[1]} '${names[m[2]] ?? m[2]}'");
+      (m) => names[m[2]] == null
+          ? m[0]!
+          : "${m[1]} '${names[m[2]]}'${sure ? '' : ' (a guess, from ${m[2]})'}");
   String leading(String line) => line.replaceFirstMapped(
       RegExp(r'^((?:Cause: |Unhandled exception: ?)?)([A-Za-z_$][\w$]*)'
           r'(?=:|$)'),
@@ -146,7 +159,7 @@ Future<CrashLogResult> readCrashLog(
           kind: TraceKind.dart, buildId: crash.buildId);
       if (result.exitCode != 0) throw TraceException(result.output);
       builds.add(build);
-      out.add(showNames(result.output, hiddenNames(ledger, build)));
+      out.add(showBuildNames(ledger, build, result.output));
     } on TraceException catch (e) {
       problems.add('Build ${build.id}: $e');
       out.add('${crash.text}\n(could not be read with build ${build.id})');
