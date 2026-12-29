@@ -1,3 +1,19 @@
+## Unreleased
+
+- The Android `mapping.txt` is no longer lost when Gradle did not write it
+  again because the Android code had not changed. It is matched to the APK or
+  AAB by its R8 id, not by its date, and a file of another build is refused
+  with a warning.
+- `trace` no longer uses a build only because the version matches when the
+  crash names a build id that build does not have. `trace auto` also warns when
+  the id cannot be checked.
+- A local function called `main` is no longer taken for an entry point.
+- App ids and suffixes that Gradle keeps in a variable are found.
+- The warning about a used version code compares builds of the same
+  application id, not of every flavor. The menu shows it before "Start?".
+- `doctor` no longer creates the output folder.
+- Characters such as `•` in the output of Flutter are shown right on Windows.
+
 ## 0.2.2 - 2026-10-06
 
 - Menus now use the terminal's height. The visible list was capped at 20 rows,

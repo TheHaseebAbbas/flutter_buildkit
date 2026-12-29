@@ -337,8 +337,8 @@ List<GradleFlavor> parseGradleFlavors(String gradle) {
     if (const {'all', 'configureEach', 'named', 'getByName'}.contains(name)) {
       continue;
     }
-    final id = _stringProp(body, 'applicationId');
-    final suffix = _stringProp(body, 'applicationIdSuffix');
+    final id = _stringProp(source, body, 'applicationId');
+    final suffix = _stringProp(source, body, 'applicationIdSuffix');
     flavors.add(GradleFlavor(name,
         applicationId: id ??
             (defaultId != null && suffix != null
@@ -350,8 +350,9 @@ List<GradleFlavor> parseGradleFlavors(String gradle) {
 
 /// `applicationId` inside `defaultConfig { }`.
 String? parseDefaultApplicationId(String gradle) {
-  final block = _block(_stripComments(gradle), 'defaultConfig');
-  return block == null ? null : _stringProp(block, 'applicationId');
+  final source = _stripComments(gradle);
+  final block = _block(source, 'defaultConfig');
+  return block == null ? null : _stringProp(source, block, 'applicationId');
 }
 
 /// `mobilesdk_app_id` of the client matching [packageName] (or the first).
@@ -375,10 +376,23 @@ String? parseFirebaseAppId(String googleServicesJson, String? packageName) {
   }
 }
 
-String? _stringProp(String body, String name) =>
-    RegExp('\\b$name\\s*=?\\s*\\(?\\s*["\']([^"\']+)["\']')
-        .firstMatch(body)
-        ?.group(1);
+/// The text [name] is set to in [body]; when that is a variable, its text
+/// from anywhere in [source]. Null for anything more complex.
+String? _stringProp(String source, String body, String name) {
+  final text = RegExp('\\b$name\\s*=?\\s*\\(?\\s*["\']([^"\']+)["\']')
+      .firstMatch(body)
+      ?.group(1);
+  if (text != null) return text;
+  final variable = RegExp(
+          '\\b$name(?:[ \\t]*=[ \\t]*|[ \\t]+)([A-Za-z_]\\w*)[ \\t]*(?:[;}\\r\\n]|\$)')
+      .firstMatch(body)
+      ?.group(1);
+  if (variable == null) return null;
+  return RegExp('\\b(?:val|var|def|String)[ \\t]+$variable\\s*'
+          '(?::\\s*String\\s*)?=\\s*["\']([^"\'\$]+)["\']')
+      .firstMatch(source)
+      ?.group(1);
+}
 
 String _stripComments(String s) =>
     s.replaceAll(RegExp(r'/\*[\s\S]*?\*/'), '').replaceAllMapped(

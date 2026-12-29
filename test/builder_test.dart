@@ -1,4 +1,6 @@
+import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter_buildkit/flutter_buildkit.dart';
 import 'package:path/path.dart' as p;
@@ -6,7 +8,11 @@ import 'package:test/test.dart';
 
 /// Pretends to be flutter: writes the files a release build would produce.
 class FakeFlutter extends ProcessRunner {
-  FakeFlutter(this.projectDir, {this.exitCode = 0});
+  FakeFlutter(this.projectDir, {this.exitCode = 0, this.aab, this.mapping});
+
+  /// Content of the AAB, and of a mapping file that Gradle left untouched.
+  final List<int>? aab;
+  final String? mapping;
 
   final String projectDir;
   final int exitCode;
@@ -31,7 +37,17 @@ class FakeFlutter extends ProcessRunner {
       File(p.join(symbols, 'app.android-arm64.symbols'))
           .createSync(recursive: true);
       _write('build/app/outputs/bundle/devRelease/app-dev-release.aab', 'aab');
-      _write('build/app/outputs/mapping/devRelease/mapping.txt');
+      if (aab case final bytes?) {
+        File(p.join(projectDir,
+                'build/app/outputs/bundle/devRelease/app-dev-release.aab'))
+            .writeAsBytesSync(bytes);
+      }
+      const mappingPath = 'build/app/outputs/mapping/devRelease/mapping.txt';
+      _write(mappingPath, mapping ?? 'x');
+      if (mapping != null) {
+        File(p.join(projectDir, mappingPath)).setLastModifiedSync(
+            DateTime.now().subtract(const Duration(hours: 3)));
+      }
       _write('build/app/outputs/mapping/devRelease/usage.txt');
       _write(
           'build/app/intermediates/merged_native_libs/devRelease/mergeDevReleaseNativeLibs/out/lib/arm64-v8a/libfoo.so');
@@ -43,6 +59,33 @@ class FakeFlutter extends ProcessRunner {
   Future<ProcessResult> run(List<String> command,
           {String? workingDirectory, Map<String, String>? environment}) async =>
       ProcessResult(0, 0, '{"frameworkVersion":"9.9.9"}', '');
+}
+
+/// A zip with one compressed entry, enough for the reader.
+List<int> zipOf(String name, String content) {
+  final data = ZLibEncoder(raw: true).convert(utf8.encode(content));
+  final nameBytes = utf8.encode(name);
+  final local = ByteData(30)
+    ..setUint32(0, 0x04034b50, Endian.little)
+    ..setUint16(26, nameBytes.length, Endian.little);
+  final central = ByteData(46)
+    ..setUint32(0, 0x02014b50, Endian.little)
+    ..setUint16(10, 8, Endian.little)
+    ..setUint32(20, data.length, Endian.little)
+    ..setUint16(28, nameBytes.length, Endian.little);
+  final end = ByteData(22)
+    ..setUint32(0, 0x06054b50, Endian.little)
+    ..setUint16(10, 1, Endian.little)
+    ..setUint32(12, 46 + nameBytes.length, Endian.little)
+    ..setUint32(16, 30 + nameBytes.length + data.length, Endian.little);
+  return [
+    ...local.buffer.asUint8List(),
+    ...nameBytes,
+    ...data,
+    ...central.buffer.asUint8List(),
+    ...nameBytes,
+    ...end.buffer.asUint8List(),
+  ];
 }
 
 void main() {
@@ -112,6 +155,51 @@ void main() {
     expect(record.signing, isNull);
     expect(record.artifacts.single.sha256, isNotEmpty);
     expect(ledger.records, hasLength(1));
+  });
+
+  group('a mapping file older than the build', () {
+    Future<(BuildRecord, String)> build(List<int> aab, String mapping) async {
+      final log = StringBuffer();
+      final record = await FlutterBuilder(
+              project: project,
+              config: config,
+              ledger: ledger,
+              log: log.writeln,
+              runner: FakeFlutter(tmp.path, aab: aab, mapping: mapping))
+          .build(request);
+      return (record, '$log');
+    }
+
+    // A library's own marker comes along in the same file.
+    final aab = zipOf('base/dex/classes.dex',
+        'x~~R8{"pg-map-id":"11aa"}~~R8{"pg-map-id":"22bb"}x');
+
+    test('is kept when its id is in the app', () async {
+      final (record, log) = await build(aab, '# pg_map_id: 22bb\n');
+      expect(record.mappingFile, isNotNull);
+      expect(log, isNot(contains('mapping.txt')));
+    });
+
+    test('is refused with a warning when it belongs to another build',
+        () async {
+      final (record, log) = await build(aab, '# pg_map_id: 33cc\n');
+      expect(record.mappingFile, isNull);
+      expect(log, contains('belongs to another build'));
+    });
+
+    test('is left out without a word when the app was not shrunk', () async {
+      final (record, log) =
+          await build(zipOf('classes.dex', 'x'), '# pg_map_id: 22bb\n');
+      expect(record.mappingFile, isNull);
+      expect(log, isNot(contains('mapping.txt')));
+    });
+
+    test('is left out with a warning when there is nothing to compare',
+        () async {
+      final (record, log) = await build(utf8.encode('no zip'), 'no id');
+      expect(record.mappingFile, isNull);
+      expect(log, contains('no id to compare'));
+    });
   });
 
   test('a failed build is recorded as failed and keeps its log', () async {

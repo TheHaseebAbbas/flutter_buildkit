@@ -63,6 +63,9 @@ String? traceBuildId(String text) =>
 /// The build that produced the crash in [text], by Dart build id first, then
 /// by a `versionName+versionCode` that appears in the report. Null when
 /// nothing matches or several builds share the version.
+///
+/// When the report names a build id, a build with other ids never matches by
+/// version: its symbols would give wrong lines.
 BuildRecord? matchBuild(Iterable<BuildRecord> records, String text) {
   final id = traceBuildId(text);
   if (id != null) {
@@ -72,6 +75,7 @@ BuildRecord? matchBuild(Iterable<BuildRecord> records, String text) {
   final byVersion = records
       .where((r) =>
           !r.isFailed &&
+          (id == null || r.buildIds.isEmpty) &&
           RegExp('\\b${RegExp.escape(r.versionName)}\\s*[+(]\\s*'
                   '${r.versionCode}\\b')
               .hasMatch(text))

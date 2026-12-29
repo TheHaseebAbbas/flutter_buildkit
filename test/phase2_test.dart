@@ -177,6 +177,14 @@ void main() {
       expect(matchBuild([a, a], 'app 1.0.0+7 crashed'), isNull);
     });
 
+    test('not by version when the build has other ids', () {
+      final other = rec('a', code: 7, buildIds: {'x': 'aaaa1111'});
+      final unknown = rec('b', code: 7);
+      const report = 'app 1.0.0+7\n$trace';
+      expect(matchBuild([other], report), isNull);
+      expect(matchBuild([other, unknown], report)!.id, 'b');
+    });
+
     test('warns when the build id belongs to another build', () {
       final a = rec('a', buildIds: {'x': 'aaaa1111'});
       expect(buildMismatchWarning(a, trace), contains('not one of'));
@@ -471,6 +479,7 @@ play:
       expect(level('flutter'), CheckLevel.fail);
       expect(level('play key'), CheckLevel.fail);
       expect(level('output folder'), CheckLevel.ok);
+      expect(Directory(config.outputRoot).existsSync(), isFalse);
       expect(level('android sdk'), CheckLevel.warn);
     });
   });

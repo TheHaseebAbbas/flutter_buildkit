@@ -63,6 +63,20 @@ void main() {
         .writeAsStringSync(jsonEncode({'id': r.id}));
   }
 
+  test('trace auto warns when the build has no id to check', () async {
+    await ledger.add(rec('20261001-a'));
+    final crash = File(p.join(tmp.path, 'crash.txt'))
+      ..writeAsStringSync("app 1.0.0+1\nbuild_id: 'deadbeef01'\n#00 abs 1");
+    await run(['trace', 'auto', '--file', crash.path],
+        cli: Cli(
+            project: FlutterProject(tmp.path),
+            config: AppConfig.fromYaml(tmp.path, const {}),
+            ledger: ledger,
+            out: out,
+            err: err));
+    expect('$err', contains('has no recorded build id'));
+  });
+
   group('list and export', () {
     setUp(() async {
       await ledger.add(rec('20261001-a', flavor: 'dev'));
@@ -214,6 +228,34 @@ void main() {
       expect((json['built'] as List).single['versionName'], '2.0.0');
       expect(json['failed'], isEmpty);
       expect(ledger.records.single.versionCode, 9);
+    });
+
+    test('a used version code is reported per app, once', () async {
+      File(p.join(tmp.path, 'android/app/build.gradle'))
+        ..createSync(recursive: true)
+        ..writeAsStringSync('''
+defaultConfig { applicationId "com.demo" }
+productFlavors { dev { applicationIdSuffix ".dev" }
+prod { } }''');
+      await ledger.add(rec('20261001-a', flavor: 'prod')); // com.demo, code 1
+      Future<void> build(String flavor) => run([
+            'build',
+            '--flavor',
+            flavor,
+            '--type',
+            'aab',
+            '--mode',
+            'release,profile',
+            '--build-number',
+            '1',
+            '--skip-pre-build'
+          ], cli: cliWith(FakeFlutter(tmp.path)));
+
+      await build('dev');
+      expect('$err', isNot(contains('Version code')));
+      await build('prod');
+      expect('Version code 1 '.allMatches('$err'), hasLength(1));
+      expect('$err', contains('already has for com.demo.'));
     });
 
     test('a failing build exits 70 and is recorded', () async {

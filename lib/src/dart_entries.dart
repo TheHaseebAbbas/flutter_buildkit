@@ -50,8 +50,9 @@ final _generated = RegExp(
 /// File names that look like an entry point even outside `lib/`.
 final _mainish = RegExp(r'^(main(_.+)?|.+_main)\.dart$');
 
+// Only at the start of a line: an indented `main(` is a local function.
 final _definesMain = RegExp(
-    r'(?:^|\n)[ \t]*(?:(?:Future|FutureOr)<void>|void)?[ \t]*main[ \t]*\(');
+    r'(?:^|\n)(?:(?:(?:Future|FutureOr)<void>|void)[ \t]+)?main[ \t]*\(');
 
 /// Finds the entry points of the project at [dir], wherever they are:
 /// every Dart file under `lib/` that defines `main()`, and files named like

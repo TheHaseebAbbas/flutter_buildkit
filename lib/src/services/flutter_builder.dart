@@ -112,6 +112,22 @@ List<String> flutterBuildArgs(BuildRequest r, {String? symbolsDir}) => [
       ...r.extraArgs,
     ];
 
+/// A warning for each Android app in [requests] whose version code the ledger
+/// already has.
+Set<String> versionCodeWarnings(
+    Ledger ledger, String appName, Iterable<BuildRequest> requests) {
+  final warnings = <String>{};
+  for (final r in requests.where((r) => r.type.isAndroid)) {
+    final highest = ledger.highestVersionCode(appName,
+        packageName: r.packageName, flavor: r.flavor);
+    if (highest == null || r.versionCode > highest) continue;
+    warnings.add('Version code ${r.versionCode} is not higher than $highest, '
+        'which the ledger already has for ${r.packageName ?? appName}. '
+        'Google Play rejects a version code it has seen.');
+  }
+  return warnings;
+}
+
 /// Name of the file in each build folder that holds the `flutter build` output.
 const buildLogName = 'build.log';
 
@@ -258,7 +274,8 @@ class FlutterBuilder {
 
     String? mappingFile;
     if (request.type.isAndroid) {
-      mappingFile = await _storeAndroidSymbols(request, outDir, started);
+      mappingFile = await _storeAndroidSymbols(
+          request, outDir, started, File(ledger.resolve(artifacts.first.path)));
     }
     if (request.type == ArtifactType.ipa) {
       final dsyms = Directory(p.join(
@@ -481,7 +498,7 @@ class FlutterBuilder {
   /// ...) to `symbols/mapping/` and the unstripped native libraries to
   /// `symbols/native/`. Returns the ledger path of `mapping.txt`, if any.
   Future<String?> _storeAndroidSymbols(
-      BuildRequest r, String outDir, DateTime since) async {
+      BuildRequest r, String outDir, DateTime since, File artifact) async {
     final cutoff = _wholeSecond(since);
     final intermediates = p.join(project.dir, 'build', 'app');
     final variant = _existingVariant(
@@ -492,7 +509,7 @@ class FlutterBuilder {
         Directory(p.join(intermediates, 'outputs', 'mapping', variant));
     final mappingTxt = File(p.join(mappingDir.path, 'mapping.txt'));
     if (mappingTxt.existsSync() &&
-        !mappingTxt.lastModifiedSync().isBefore(cutoff)) {
+        _mappingBelongs(mappingTxt, artifact, cutoff)) {
       final dest =
           Directory(p.join(outDir, BuildPaths.symbolsFolder, 'mapping'));
       await copyDirectory(mappingDir, dest);
@@ -513,6 +530,26 @@ class FlutterBuilder {
       }
     }
     return mappingFile;
+  }
+
+  /// Whether [mapping] was made with [artifact]. Gradle leaves the file as it
+  /// is when the Android code did not change, so its date is used only when
+  /// there are no ids to compare.
+  bool _mappingBelongs(File mapping, File artifact, DateTime cutoff) {
+    final id = mappingFileId(mapping);
+    final ids = artifactMappingIds(artifact);
+    if (id != null && ids != null && ids.isNotEmpty) {
+      if (ids.contains(id)) return true;
+      log('Warning: ${mapping.path} belongs to another build and was not '
+          'kept; Java and Kotlin crashes of this build cannot be traced.');
+      return false;
+    }
+    if (!mapping.lastModifiedSync().isBefore(cutoff)) return true;
+    if (id == null || ids == null) {
+      log('Warning: ${mapping.path} is older than this build and has no id to '
+          'compare, so it was not kept.');
+    }
+    return false;
   }
 
   /// `flutter --version --machine` as a map; empty when it cannot be read.
