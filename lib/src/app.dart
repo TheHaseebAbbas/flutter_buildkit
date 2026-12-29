@@ -11,6 +11,7 @@ import 'ledger/ledger.dart';
 import 'model/build_options.dart';
 import 'model/build_record.dart';
 import 'services/build_manager.dart';
+import 'services/crash_log.dart';
 import 'services/doctor.dart';
 import 'services/flutter_builder.dart';
 import 'services/maintenance.dart';
@@ -886,16 +887,18 @@ class App {
       kind = kinds[i];
     }
 
-    final result = await symbolicator.trace(r, text, kind: kind);
+    final result =
+        await symbolicator.trace(r, expandAddresses(text), kind: kind);
+    final output = showNames(result.output, hiddenNames(ledger, r));
     console
       ..heading('De-obfuscated trace (${kind.name})')
-      ..out(result.output.isEmpty ? '(no output)' : result.output);
+      ..out(output.isEmpty ? '(no output)' : output);
     if (result.exitCode != 0) {
       console.warn('The tool exited with code ${result.exitCode}.');
     }
     final save = await console.ask('Save to a file (Enter to skip)');
     if (save != null && save.isNotEmpty) {
-      File(save).writeAsStringSync('${result.output}\n');
+      File(save).writeAsStringSync('$output\n');
       console.success('Wrote $save');
     }
   }

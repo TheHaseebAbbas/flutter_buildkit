@@ -30,6 +30,29 @@ Builds:
   debuggable. An error stops the build or gives it the new status `rejected`,
   which cannot be published. All are off unless you set them.
 
+Crashes:
+
+- Obfuscated builds keep Dart's map of hidden names in `symbols/names.json`, and
+  `trace` puts real type names back into error messages. A name that could be
+  something else is marked as a guess. Your own `--extra-gen-snapshot-options`
+  are kept.
+- `trace auto` reads a log with several crashes, each with the symbols of its own
+  build. A crash of an unknown build stays as it is, and the exit code is 71.
+  **Changed:** with `--json` it prints `builds`, `problems` and `output`.
+- `trace.build_id_pattern` reads logs in your app's own format, also with frames
+  that hold only an address.
+- **Changed:** `trace <id>` refuses a crash that names another build id, unless
+  you pass `--force`.
+
+Releases:
+
+- `version major|minor|patch|build|1.2.0+7` raises the version in
+  `pubspec.yaml`, always with a higher code. `--commit` and `--tag` are optional;
+  it never pushes.
+- `changelogs` names a changelog for each language; `publish` takes the notes from
+  the section of the version. A missing section is an error, and so are notes
+  over Google Play's 500 characters.
+
 ## 0.2.2 - 2026-10-06
 
 - Menus now use the terminal's height. The visible list was capped at 20 rows,

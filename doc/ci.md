@@ -8,10 +8,11 @@ text (or JSON with `--json`) and returns a stable exit code. Global options
 |---|---|
 | `build --flavor dev,prod --type aab --mode release` | Builds every combination, one ledger row each. `--version-name`, `--build-number`, `--entry`, `--[no-]obfuscate`, `--split-per-abi`, `--arg`, `--skip-pre-build`, `--notes`. Defaults: type `apk`, mode `release`, version from `pubspec.yaml`. With flavors in the project, `--flavor` is required (`none` for no flavor). `--abi arm64,arm,x64` picks processors. `--dry-run` prints the commands and folders only. |
 | `build <profile...>` | Builds named profiles from the config; the options above override them. |
+| `version <major\|minor\|patch\|build\|1.2.0+7>` | Raises the version in `pubspec.yaml`; the code always goes up. `--commit` commits it and `--tag` also tags it `v1.2.0`; both refuse when other files have changes. Never pushes. |
 | `publish <id\|latest> --track internal` | Uploads the AAB through the Play API. `--release-status` (default from the config, `draft`), `--fraction`, `--notes`, `--notes-file`. The track is read first; a staged or halted rollout on it is not dropped unless you pass `--replace-existing`. `--mark-only` just records the upload. The `production` track needs `--yes`. |
 | `mark <id...> [--clear]` | Marks builds as published in the ledger (or clears the mark). |
 | `symbols <id\|latest> --to crashlytics,sentry` | Uploads debug symbols. Defaults to the tools enabled in the config. |
-| `trace <id\|latest\|auto> --file crash.txt` | De-obfuscates a stack trace (stdin when no file). `auto` picks the build from the report's `build_id`. `--kind`, `--save`. |
+| `trace <id\|latest\|auto> --file crash.txt` | De-obfuscates a stack trace (stdin when no file). `auto` finds the build by the `build_id` in the text, for each crash when there are several. With an id, a crash of another build is refused unless you add `--force`. `--kind`, `--save`. |
 | `delete <id...> --dry-run` / `--yes` | Deletes builds by the normal rules. Needs one of the two flags; a build that was published once and unmarked also needs `--force`. |
 | `doctor [--online]` | Checks Flutter, git, JDK, Android SDK, `apksigner`, the CLIs, the Play key (`--online` tries it against Google Play), the output folder, disk space and the ledger. |
 | `verify [--quick]` | Compares the ledger with the disk (files, hashes, symbols, orphan folders). |

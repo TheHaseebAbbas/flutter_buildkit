@@ -13,6 +13,7 @@ import '../ledger/ledger.dart';
 import '../model/build_options.dart';
 import '../model/build_record.dart';
 import 'build_inspector.dart';
+import 'crash_log.dart';
 import 'process_runner.dart';
 import 'release_checks.dart';
 
@@ -142,12 +143,32 @@ List<String> flutterBuildArgs(BuildRequest r, {String? symbolsDir}) => [
       if (r.willObfuscate && symbolsDir != null) ...[
         '--obfuscate',
         '--split-debug-info=$symbolsDir',
+        if (_snapshotOptions(r, symbolsDir) case final options?) options,
       ],
       if (r.splitPerAbi && r.type == ArtifactType.apk) '--split-per-abi',
       if (r.abis.isNotEmpty && r.type.isAndroid)
         '--target-platform=${r.abis.map((a) => a.platform).join(',')}',
-      ...r.extraArgs,
+      for (final a in r.extraArgs)
+        if (!(r.willObfuscate &&
+            symbolsDir != null &&
+            a.startsWith(_snapshotFlag)))
+          a,
     ];
+
+const _snapshotFlag = '--extra-gen-snapshot-options=';
+
+/// Asks for the map of hidden names beside [symbolsDir], together with the
+/// user's own options: Flutter uses only the last of several such arguments.
+String? _snapshotOptions(BuildRequest r, String symbolsDir) {
+  final options = [
+    for (final a in r.extraArgs)
+      if (a.startsWith(_snapshotFlag)) a.substring(_snapshotFlag.length),
+    // Flutter splits the value at commas, so such a path cannot be given.
+    if (!symbolsDir.contains(','))
+      '--save-obfuscation-map=${p.join(p.dirname(symbolsDir), namesFileName)}',
+  ];
+  return options.isEmpty ? null : '$_snapshotFlag${options.join(',')}';
+}
 
 /// A warning for each Android app in [requests] whose version code the ledger
 /// already has.

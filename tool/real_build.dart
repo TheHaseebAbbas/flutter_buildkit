@@ -23,13 +23,22 @@ android {
 }
 ''');
 
+    File(p.join(app, 'flutter_buildkit.yaml')).writeAsStringSync('''
+checks:
+  version: error
+  symbols: error
+  hidden_names: error
+  not_debuggable: error
+known_classes: [MyHomePage]
+''');
+
     // The second build changes nothing, so Gradle reuses its mapping file.
     for (var i = 0; i < 2; i++) {
       await _run([
         Platform.resolvedExecutable,
         p.absolute('bin', 'flutter_buildkit.dart'),
         ...['build', '-C', app, '--flavor', 'dev'],
-        '--arg=--target-platform=android-arm64',
+        '--abi=arm64',
       ], Directory.current.path);
     }
 
@@ -43,6 +52,12 @@ android {
           artifactMappingIds(apk)!
               .contains(mappingFileId(File(ledger.resolve(mapping!)))),
           '${r.id}: the mapping file belongs to the APK');
+
+      _check(hiddenNames(ledger, r).containsValue('MyHomePage'),
+          '${r.id} has the map of hidden names');
+
+      _check(r.artifacts.single.abis.single == 'arm64-v8a',
+          '${r.id} has code for arm64 only');
 
       final out = p.join(tmp.path, r.id);
       await _run(

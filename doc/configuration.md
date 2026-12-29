@@ -43,6 +43,7 @@ line options win for their own settings.
 | `flavors.<name>.sentry_project` | `sentry.project` | Sentry project for this flavor. |
 | `flavors.<name>.extra_args` | `[]` | Extra `flutter build` arguments for this flavor. |
 | `profiles.<name>` | none | A named build; see Profiles. |
+| `changelogs.<language>` | none | Changelog to take release notes from, e.g. `en-US: CHANGELOG.md`. The section under the heading of the version is used; a missing one is an error. `--notes` wins. |
 | `play.service_account_json` | none | Play service account key (path). |
 | `play.default_track` | `internal` | `internal`, `alpha`, `beta` or `production`. |
 | `play.default_release_status` | `draft` | `draft`, `completed` or `inProgress`. A draft is finished in Play Console, so a wrong pick never rolls out to users. |
@@ -54,6 +55,7 @@ line options win for their own settings.
 | `sentry.org`, `sentry.project`, `sentry.url` | none | Sentry organisation, project, self-hosted URL. |
 | `sentry.auth_token` | none | Prefer the `SENTRY_AUTH_TOKEN` variable. |
 | `android.retrace`, `android.ndk_stack` | found on PATH / SDK | Tools for "Trace a crash". |
+| `trace.build_id_pattern` | Dart's `build_id: '...'` | How your app's own crash log names its build: a regular expression with one group around the id, e.g. `'Build ([0-9a-f]{32})'`. Frames may be plain addresses (`#0 0x8da2b1`). |
 | `delete_policy.retain_on` | `[published, alpha, beta, production]` | What keeps a build's symbols and row when it is deleted: `published` (marked published), `play` (any Play upload) or Play track names. Uploads to `internal` do not count by default. |
 | `retention.log_days` | `90` | `prune` removes `build.log` and failed builds older than this many days. |
 | `retention.symbols_keep_last` | none | `prune` removes the local symbols of released builds beyond the newest N per app and flavor, only when already uploaded to Crashlytics or Sentry. |

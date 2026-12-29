@@ -276,6 +276,8 @@ class AppConfig {
     this.checks = const {},
     this.expectedSigner,
     this.knownClasses = const [],
+    this.buildIdPattern,
+    this.changelogs = const {},
     this.play = const PlayConfig(),
     this.crashlytics = const CrashlyticsConfig(),
     this.sentry = const SentryConfig(),
@@ -379,6 +381,13 @@ class AppConfig {
   /// Classes of the app whose names must not be readable in a release
   /// (`known_classes`).
   final List<String> knownClasses;
+
+  /// How the app's own crash log names its build (`trace.build_id_pattern`);
+  /// null for Dart's `build_id: '...'`.
+  final RegExp? buildIdPattern;
+
+  /// Changelog files by language (`changelogs`), the source of release notes.
+  final Map<String, String> changelogs;
 
   /// The checks for a build of [profile]: the profile's over the config's.
   Map<ReleaseCheck, CheckMode> checksFor(String? profile) =>
@@ -565,6 +574,8 @@ class AppConfig {
           checks: c.checks,
           expectedSigner: c.expectedSigner,
           knownClasses: c.knownClasses,
+          buildIdPattern: c.buildIdPattern,
+          changelogs: c.changelogs,
           play: c.play,
           crashlytics: c.crashlytics,
           sentry: c.sentry,
@@ -642,6 +653,10 @@ class AppConfig {
       checks: _checks(y['checks'], 'checks'),
       expectedSigner: _signer(y['expected_signer']),
       knownClasses: _stringList(y['known_classes']),
+      changelogs: {
+        for (final e in _map(y['changelogs']).entries) '${e.key}': '${e.value}',
+      },
+      buildIdPattern: _pattern(_map(y['trace'])['build_id_pattern']),
       play: PlayConfig(
         serviceAccountJson: expand(env['PLAY_SERVICE_ACCOUNT_JSON'] ??
             playY['service_account_json'] as String?),
@@ -680,6 +695,20 @@ class AppConfig {
                 orElse: () => throw ConfigException(
                     '$where.${e.key} must be off, warn or error.')),
     };
+  }
+
+  static RegExp? _pattern(Object? v) {
+    if (v == null) return null;
+    const where = 'trace.build_id_pattern';
+    try {
+      final pattern = RegExp('$v');
+      // With an empty alternative it matches '' and shows its group count.
+      if (RegExp('$v|').firstMatch('')!.groupCount == 1) return pattern;
+    } on FormatException catch (e) {
+      throw ConfigException('$where: ${e.message}.');
+    }
+    throw ConfigException('$where needs one group around the id, such as '
+        "'Build ([0-9a-f]{32})'.");
   }
 
   static String? _signer(Object? v) {
@@ -941,6 +970,15 @@ flavors:
 #   not_debuggable: error
 # expected_signer: <SHA-256 of your certificate; not a secret>
 # known_classes: [HomeScreen]
+
+# Where "publish" takes its release notes from: the section of the version.
+# Google Play needs its own language codes, such as en-US.
+# changelogs:
+#   en-US: CHANGELOG.md
+
+# How your app's own crash log names its build. One group holds the id.
+# trace:
+#   build_id_pattern: 'Build ([0-9a-f]{32})'
 
 # What "delete" keeps (symbols, mappings and the ledger row) and what "prune"
 # removes. retain_on lists "published", "play" (any Play upload) or Play tracks.

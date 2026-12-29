@@ -12,9 +12,11 @@ import 'ledger/exporter.dart';
 import 'ledger/ledger.dart';
 import 'model/build_options.dart';
 import 'model/build_record.dart';
+import 'release_notes.dart';
 import 'services/build_manager.dart';
 import 'services/doctor.dart';
 import 'services/maintenance.dart';
+import 'services/crash_log.dart';
 import 'services/flutter_builder.dart';
 import 'services/play_publisher.dart';
 import 'services/pre_build.dart';
@@ -22,6 +24,7 @@ import 'services/process_runner.dart';
 import 'services/symbol_uploader.dart';
 import 'services/symbolicator.dart';
 import 'ui/table.dart';
+import 'versioning.dart';
 
 /// Exit codes of the command line app. They follow `sysexits.h` where one
 /// fits and are stable, so scripts and CI can rely on them.
@@ -81,7 +84,8 @@ void addCommandOptions(ArgParser parser) {
     ..addFlag('force',
         negatable: false,
         help: 'delete: also remove symbols and rows of builds that were once '
-            'published (their mark was cleared).')
+            'published (their mark was cleared). trace: use the named build '
+            'though the crash is of another.')
     ..addFlag('online',
         negatable: false,
         help: 'doctor: also try the Play key against Google Play.')
@@ -94,6 +98,10 @@ void addCommandOptions(ArgParser parser) {
     ..addOption('symbols-keep',
         help: 'prune: keep local symbols of the newest N released builds per '
             'flavor (default: retention.symbols_keep_last).')
+    ..addFlag('commit', negatable: false, help: 'version: commit pubspec.yaml.')
+    ..addFlag('tag',
+        negatable: false,
+        help: 'version: also tag the commit (implies --commit).')
     ..addFlag('dry-run',
         negatable: false,
         help: 'build, delete, prune: show what would happen; change nothing.')
@@ -207,6 +215,7 @@ class Cli {
     'doctor',
     'verify',
     'prune',
+    'version',
   };
 
   /// Commands that need the project and configuration.
@@ -215,7 +224,8 @@ class Cli {
     'publish',
     'symbols',
     'trace',
-    'doctor'
+    'doctor',
+    'version',
   };
 
   late bool _json;
@@ -238,6 +248,7 @@ class Cli {
         'doctor' => await _doctor(args),
         'verify' => await _verify(args),
         'prune' => await _prune(args),
+        'version' => await _version(args, rest),
         _ => throw _Usage('Unknown command "$command".'),
       };
     } on _Usage catch (e) {
@@ -245,6 +256,9 @@ class Cli {
       return ExitCodes.usage;
     } on FormatException catch (e) {
       err.writeln(e.message);
+      return ExitCodes.usage;
+    } on VersionException catch (e) {
+      err.writeln('$e');
       return ExitCodes.usage;
     } on ConfigException catch (e) {
       err.writeln('Config error: $e');
@@ -499,6 +513,49 @@ class Cli {
     return result.failed.isEmpty ? ExitCodes.ok : ExitCodes.deleteFailed;
   }
 
+  // ---- version -----------------------------------------------------------
+
+  Future<int> _version(ArgResults a, List<String> rest) async {
+    if (rest.length != 1) {
+      throw _Usage('Usage: version <major|minor|patch|build|1.2.0[+7]> '
+          '[--commit] [--tag]');
+    }
+    final project = _project;
+    final tag = a['tag'] as bool;
+    final commit = tag || a['commit'] as bool;
+    final next = nextVersion(project.version, rest.single);
+    final tagName = 'v${next.name}';
+    final text = withVersion(project.pubspecFile.readAsStringSync(), next);
+
+    Future<String> git(List<String> args) async {
+      final r =
+          await runner.run(['git', ...args], workingDirectory: project.dir);
+      if (r.exitCode != 0) {
+        throw VersionException('git ${args.first}: ${'${r.stderr}'.trim()}');
+      }
+      return '${r.stdout}'.trim();
+    }
+
+    if (commit) {
+      if ((await git(['status', '--porcelain'])).isNotEmpty) {
+        throw _Usage('Other changes are not committed; the version was not '
+            'raised.');
+      }
+      if (tag && (await git(['tag', '--list', tagName])).isNotEmpty) {
+        throw _Usage('The tag $tagName exists; the version was not raised.');
+      }
+    }
+    project.pubspecFile.writeAsStringSync(text);
+    if (commit) {
+      await git(['commit', '-q', '-m', 'Version $next', '--', 'pubspec.yaml']);
+      if (tag) await git(['tag', '-a', tagName, '-m', '$next']);
+    }
+    _json
+        ? _emit({'version': next.name, 'code': next.code})
+        : out.writeln('$next${tag ? ' ($tagName)' : ''}');
+    return ExitCodes.ok;
+  }
+
   // ---- mark and delete ---------------------------------------------------
 
   Future<int> _mark(ArgResults a, List<String> rest) async {
@@ -614,6 +671,9 @@ class Cli {
               track: track,
               releaseStatus: status,
               releaseNotes: notes,
+              localizedNotes: notes == null
+                  ? releaseNotes(config, r.versionName)
+                  : const {},
               userFraction: fraction,
               replaceExisting: a['replace-existing'] as bool);
       _json
@@ -682,44 +742,96 @@ class Cli {
       text = await _readStdin();
     }
     if (text.trim().isEmpty) throw _Usage('The stack trace is empty.');
-    BuildRecord r;
-    if (rest.length == 1 && rest.first == 'auto') {
-      r = matchBuild(ledger.records, text) ??
-          (throw _Usage('No build in the ledger matches this trace (no '
-              'recorded build_id or version). Name the build: trace <id>.'));
-      err.writeln('Using build ${r.id} (${r.version}).');
-    } else {
-      r = _pick(rest).single;
-    }
-    if (buildMismatchWarning(r, text) case final w?) {
-      err.writeln('Warning: $w');
-    }
     final kind = switch (a['kind'] as String?) {
       null => null,
       final k => TraceKind.values.where((t) => t.name == k).firstOrNull ??
           (throw _Usage('Unknown kind "$k". Use dart, java or native.')),
     };
-    final symbolicator = Symbolicator(config: _config, ledger: ledger);
+    final symbolicator =
+        Symbolicator(config: _config, ledger: ledger, runner: runner);
+    final auto = rest.length == 1 && rest.first == 'auto';
+    final crashes = splitCrashes(text, buildIdPattern: _config.buildIdPattern);
+    final ids = [
+      for (final c in crashes)
+        if (c.buildId case final id?) id,
+    ];
+    // One crash of a build that recorded no ids can still match by version.
+    final byId = ids.length > 1 ||
+        ids.isNotEmpty &&
+            (matchBuild(ledger.records, text)?.buildIds.isNotEmpty ?? true);
+    if (auto && byId && (kind == null || kind == TraceKind.dart)) {
+      return _traceAll(a, symbolicator, text);
+    }
+    BuildRecord r;
+    if (auto) {
+      r = matchBuild(ledger.records, text) ??
+          (throw _Usage('No build in the ledger matches this trace (no '
+              'recorded build_id or version). Name the build: trace <id>.'));
+      err.writeln('Using build ${r.id} (${r.version}).');
+      if (buildMismatchWarning(r, text) case final w?) {
+        err.writeln('Warning: $w');
+      }
+    } else {
+      r = _pick(rest).single;
+      final other = [
+        for (final c in crashes)
+          if (c.buildId != null && !r.buildIds.values.contains(c.buildId))
+            c.buildId!,
+      ];
+      if (other.isNotEmpty) {
+        final problem = 'the log names build id ${other.join(', ')}, which is '
+            'not one of ${r.id}';
+        if (r.buildIds.isNotEmpty && !(a['force'] as bool)) {
+          throw _Usage('Not read: $problem. Use "trace auto", or --force to '
+              'use its symbols anyway.');
+        }
+        err.writeln('Warning: $problem. The frames below may be wrong.');
+      }
+    }
     try {
-      final result = await symbolicator.trace(r, text, kind: kind);
+      final result =
+          await symbolicator.trace(r, expandAddresses(text), kind: kind);
+      final output = showNames(result.output, hiddenNames(ledger, r));
       if (a['save'] case final String path) {
-        await File(path).writeAsString('${result.output}\n');
+        await File(path).writeAsString('$output\n');
       }
       if (_json) {
         _emit({
           'id': r.id,
           'kind': result.kind.name,
           'exitCode': result.exitCode,
-          'output': result.output,
+          'output': output,
         });
       } else {
-        out.writeln(result.output);
+        out.writeln(output);
       }
       return result.exitCode == 0 ? ExitCodes.ok : ExitCodes.traceFailed;
     } on TraceException catch (e) {
       err.writeln('$e');
       return ExitCodes.traceFailed;
     }
+  }
+
+  Future<int> _traceAll(
+      ArgResults a, Symbolicator symbolicator, String text) async {
+    final result = await readCrashLog(ledger, symbolicator, text,
+        buildIdPattern: _config.buildIdPattern);
+    if (a['save'] case final String path) {
+      await File(path).writeAsString('${result.text}\n');
+    }
+    for (final p in result.problems) {
+      err.writeln(p);
+    }
+    if (_json) {
+      _emit({
+        'builds': [for (final b in result.builds) b.id],
+        'problems': result.problems,
+        'output': result.text,
+      });
+    } else {
+      out.writeln(result.text);
+    }
+    return result.problems.isEmpty ? ExitCodes.ok : ExitCodes.traceFailed;
   }
 
   static Future<String> _readStdin() async {
