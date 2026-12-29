@@ -78,8 +78,21 @@ class ConfigEditor {
     }
     if (value == null) return this;
 
-    // Walk down to the deepest parent that exists, then add the rest.
     final missing = path.length - found.depth;
+    if (missing == 1) {
+      // The template lists unused settings as `#key: example`; use that line.
+      final unused = RegExp(
+          '^#${' ' * found.childIndent}${RegExp.escape(path.last)}:(?:\\s|\$)');
+      for (var i = (found.parent ?? -1) + 1; i < lines.length; i++) {
+        if (found.parent != null && lines[i].trim().isEmpty) break;
+        if (!unused.hasMatch(lines[i])) continue;
+        lines[i] = '${' ' * found.childIndent}${path.last}: '
+            '${_render(value)}${_comment(lines[i])}';
+        return ConfigEditor(lines.join('\n'));
+      }
+    }
+
+    // Walk down to the deepest parent that exists, then add the rest.
     final remaining = path.sublist(path.length - missing);
     final out = <String>[];
     var indent = found.childIndent;

@@ -1077,148 +1077,185 @@ class AppConfig {
 
   /// Commented starter config written for new projects.
   static const template = '''
-# flutter_buildkit config. Commit this file so the team shares flavors and
-# layout. Put secrets and machine paths in flutter_buildkit.local.yaml (same
-# keys, wins over this file) and keep that one out of git. Prefer
-# the environment variables noted below for credentials.
+# flutter_buildkit config. Commit this file, so that the team builds alike.
+#
+# Everything is optional. A line that starts with "#" and no space is a setting
+# that is not in use: take away the "#" to use it. Its value is an example, or
+# the default where the comment says so.
+#
+# Put secrets and paths of your own computer in flutter_buildkit.local.yaml. It
+# takes the same settings, wins over this file and stays out of Git.
 
-# Where builds and the ledger are stored (relative to the Flutter project).
+# ---- Where builds go --------------------------------------------------------
+
+# Folder for the builds and their ledger, relative to the project.
 output_dir: app_builds
 
-# Folder layout inside output_dir. A preset or your own template.
+# Folders inside output_dir: one of these names, or a template of your own.
 #   by-flavor   {app}/{flavor}/{mode}/{version}-{datetime}            (default)
 #   by-version  {app}/{version}/{flavor}-{mode}-{datetime}
 #   by-month    {year}-{month}/{app}-{flavor}-{mode}-{version}-{datetime}
 #   flat        {app}-{flavor}-{mode}-{version}-{datetime}
-# A preset starting with {app}/ drops that folder while output_dir is inside
-# the project, and keeps it when output_dir points elsewhere (e.g. ../builds).
-# Tokens: {app} {flavor} {mode} {versionName} {versionCode} {version}
-#         {datetime} {date} {time} {year} {month} {type}
+# The four names leave out {app}/ while output_dir is inside the project.
+# Tokens: {app} {flavor} {profile} {mode} {type} {entry} {versionName}
+#         {versionCode} {version} {datetime} {date} {time} {year} {month}
 output_layout: by-flavor
 
-# Artifact file name (no extension). {version} = <versionName>-b<versionCode>.
+# Name of the built file, without its extension; takes the same tokens.
+# {version} is <versionName>-b<versionCode>. The processors of an Android file
+# are added at the end, such as -arm64-v8a or -universal.
 file_name: "{app}-{flavor}-{mode}-{version}-{datetime}"
-# ledger: app_builds/ledger.json
 
-# Several Dart entry points (main files) to build. Leave out to build
-# lib/main.dart (or lib/main_<flavor>.dart); extra lib/main_*.dart files are
-# offered automatically. Each name is added to the artifact and folder names.
-# {flavor} in a path is replaced by the flavor being built. A flavor can list
-# its own under flavors.<name>.entry_points.
-# entry_points:
-#   main: lib/main.dart
-#   admin: lib/main_admin.dart
-#   kiosk: lib/main_{flavor}_kiosk.dart
+# The list of all builds (default: ledger.json in output_dir).
+#ledger: app_builds/ledger.json
 
-# Command used to run Flutter ("fvm flutter" works too; quote a path with
-# spaces: '"C:\\Program Files\\flutter\\bin\\flutter.bat"'). Env: FBK_FLUTTER
+# ---- How to build -----------------------------------------------------------
+
+# Command that runs Flutter, such as "fvm flutter". Quote a path with spaces:
+# '"C:\\Program Files\\flutter\\bin\\flutter.bat"'. Environment: FBK_FLUTTER
 flutter: flutter
 
-# Obfuscate release/profile builds and keep Dart symbols for crash tools.
+# Hide the names in release and profile builds, and keep the Dart symbols that
+# turn a crash back into names.
 obfuscate: true
+
+# Build one APK for each processor instead of one for all of them.
 split_per_abi: false
-# abis: [arm64, arm, x64]   # processors to build for (default: Flutter's choice)
+
+# Processors for APKs and AABs: arm64 (nearly every phone), arm (old phones),
+# x64 (emulators), or all (default: Flutter's choice).
+#abis: all
+
+# More arguments for every "flutter build", such as [--no-tree-shake-icons].
 extra_build_args: []
 
-# Steps pre-ticked in the build menu (you can change them per build).
-# build_runner and gen-l10n only run when the project uses them.
+# Main files to build, each with a name that is added to the file and folder
+# names (default: lib/main_<flavor>.dart or lib/main.dart; other lib/main_*.dart
+# files are offered). {flavor} stands for the flavor being built.
+#entry_points:
+#  main: lib/main.dart                    # the usual app
+#  kiosk: lib/main_{flavor}_kiosk.dart    # a second app from the same code
+
+# Steps that are ticked in the build menu, and that "build" runs first.
 pre_build:
-  clean: false            # flutter clean + flutter pub get
-  build_runner: true      # build_runner build
-  gen_l10n: true          # flutter gen-l10n
-  build_runner_args: []
+  clean: false             # flutter clean, then flutter pub get
+  build_runner: true       # build_runner build, if the project uses it
+  gen_l10n: true           # flutter gen-l10n, if the project uses it
+  build_runner_args: []    # more arguments for build_runner
 
-# Optional per-flavor settings. Flavors are also detected from Gradle and
-# Xcode schemes; anything set here overrides what was detected.
+# ---- What to build ----------------------------------------------------------
+
+# Settings of a flavor. Flavors are found in Gradle and Xcode by themselves;
+# what stands here wins over what was found.
 flavors:
-  # dev:
-  #   target: lib/main_dev.dart
-  #   dart_define_file: config/dev.json
-  #   package_name: com.example.app.dev
-  #   firebase_app_id: 1:1234567890:android:abc123
-  #   sentry_project: my-app-dev
-  #   entry_points: {main: lib/main_dev.dart, admin: lib/admin_dev.dart}
-  # prod:
-  #   target: lib/main_prod.dart
-  #   package_name: com.example.app
+#  example:                                    # name of the flavor
+#    target: lib/main_example.dart             # its main file
+#    dart_define_file: config/example.json     # for --dart-define-from-file
+#    package_name: com.example.app             # Android application id
+#    firebase_app_id: "1:123:android:abc"      # app that gets Crashlytics symbols
+#    sentry_project: my-app-example            # wins over sentry.project
+#    extra_args: [--no-tree-shake-icons]       # more "flutter build" arguments
+#    entry_points: {main: lib/main.dart}       # wins over entry_points above
 
-# Named builds, started with "flutter_buildkit build <name>". A profile takes
-# its flavor's settings and overrides those it names.
-# profiles:
-#   beta-staging:
-#     flavor: beta
-#     type: apk              # apk, aab, ipa
-#     mode: release
-#     abis: [arm64]
-#     dart_define_file: config/staging.json
+# Named builds, started with "flutter_buildkit build <name>". What a profile
+# leaves out comes from its flavor, and then from this file.
+#profiles:
+#  example-staging:                            # name of the profile
+#    flavor: example                           # flavor to build
+#    type: apk                                 # apk, aab, ipa, web, windows, macos, linux
+#    mode: release                             # release, profile, debug
+#    abis: [arm64]                             # wins over abis above
+#    obfuscate: true                           # wins over obfuscate above
+#    split_per_abi: false                      # wins over split_per_abi above
+#    target: lib/main.dart                     # wins over the flavor's main file
+#    dart_define_file: config/staging.json     # wins over the flavor's file
+#    package_name: com.example.app             # wins over the flavor's id
+#    extra_args: [--dart-define=A=1]           # added to those of the flavor
+#    checks: {clean_git: warn}                 # wins over single checks below
 
-# Your own commands around every build. They get FBK_BUILD_DIR, FBK_FLAVOR,
-# FBK_PROFILE, FBK_TYPE, FBK_MODE and FBK_VERSION.
-# hooks:
-#   before_build: [dart run tool/check.dart]
-#   after_build: [dart run tool/notify.dart]
+# Commands of your own around every build, run in the project folder without a
+# shell. They get FBK_BUILD_DIR, FBK_FLAVOR, FBK_PROFILE, FBK_TYPE, FBK_MODE and
+# FBK_VERSION.
+#hooks:
+#  before_build: [dart run tool/check.dart]    # one that fails stops the build
+#  after_build: [dart run tool/notify.dart]    # one that fails keeps the build
 
-# What must be right before a release is handed out: off, warn or error. An
-# error stops the build, or marks the finished one as rejected.
-# checks:
-#   clean_git: error          # everything is committed
-#   version_code: error       # higher than the last released build
-#   signer: error             # signed with expected_signer
-#   version: error            # id and version inside the file are right
-#   symbols: error            # the kept symbols belong to the file
-#   hidden_names: warn        # known_classes cannot be read in the code
-#   not_debuggable: error
-# expected_signer: <SHA-256 of your certificate; not a secret>
-# known_classes: [HomeScreen]
+# ---- Release checks ---------------------------------------------------------
 
-# Where "publish" takes its release notes from: the section of the version.
-# Google Play needs its own language codes, such as en-US.
-# changelogs:
-#   en-US: CHANGELOG.md
+# What must be right in a release build: off (default), warn or error. An error
+# stops the build, or marks the finished one as rejected.
+#checks:
+#  clean_git: error         # everything is committed
+#  version_code: error      # higher than that of the last released build
+#  signer: error            # signed with expected_signer
+#  version: error           # id and version in the file are the ones asked for
+#  symbols: error           # the kept symbols belong to the file
+#  hidden_names: warn       # known_classes cannot be read in the code
+#  not_debuggable: error    # no debugger can be attached
 
-# How your app's own crash log names its build. One group holds the id.
-# trace:
-#   build_id_pattern: 'Build ([0-9a-f]{32})'
+# SHA-256 of the certificate for the signer check; a fingerprint, not a secret.
+#expected_signer: "0000000000000000000000000000000000000000000000000000000000000000"
 
-# What "delete" keeps (symbols, mappings and the ledger row) and what "prune"
-# removes. retain_on lists "published", "play" (any Play upload) or Play tracks.
-# delete_policy:
-#   retain_on: [published, alpha, beta, production]
-# retention:
-#   log_days: 90               # prune removes build.log and failed builds older than this
-#   symbols_keep_last: 10      # prune removes local symbols of older released builds
-#                              # (only ones already uploaded to Crashlytics or Sentry)
+# Classes that are always in your app, for the hidden_names check.
+#known_classes: [HomeScreen]
 
-# Tools used by the "Trace crash" menu when they are not on PATH.
-# android:
-#   retrace: /path/to/Android/Sdk/cmdline-tools/latest/bin/retrace
-#   ndk_stack: /path/to/Android/Sdk/ndk/<version>/ndk-stack
+# ---- Crashes ----------------------------------------------------------------
 
+# Finds the build in a crash log that your app writes itself: a regular
+# expression with one group around the id (default: how Dart prints it).
+#trace:
+#  build_id_pattern: 'Build ([0-9a-f]{32})'    # matches "Build 1f2e..."
+
+# Tools for native and Java crashes (default: found on PATH or in the SDK).
+#android:
+#  retrace: /path/to/cmdline-tools/latest/bin/retrace    # Environment: FBK_RETRACE
+#  ndk_stack: /path/to/ndk/ndk-stack                     # Environment: FBK_NDK_STACK
+
+# Uploading symbols to Firebase Crashlytics.
+crashlytics:
+  enabled: true            # offer it
+  cli: firebase            # Firebase CLI; uses your "firebase login"
+
+# Uploading symbols to Sentry.
+sentry:
+  enabled: true            # offer it
+  cli: sentry-cli          # Sentry CLI
+#  org: my-org                        # Environment: SENTRY_ORG
+#  project: my-app                    # Environment: SENTRY_PROJECT
+#  url: https://sentry.example.com    # self-hosted only. Environment: SENTRY_URL
+#  auth_token: secret                 # never in this file: use SENTRY_AUTH_TOKEN
+
+# ---- Publishing -------------------------------------------------------------
+
+# Release notes for "publish", from the section of the version. The names are
+# language codes of Google Play.
+#changelogs:
+#  en-US: CHANGELOG.md      # file with the notes in this language
+
+# Uploading to Google Play.
 play:
-  # Service account key with access to the app in Play Console.
-  # Env: PLAY_SERVICE_ACCOUNT_JSON (path to the key file)
-  # service_account_json: ~/.secrets/play-service-account.json
   default_track: internal          # internal, alpha, beta, production
   default_release_status: draft    # draft, completed, inProgress
-  upload_mapping: true
+  upload_mapping: true             # send the R8 mapping along
+#  service_account_json: ~/.secrets/play.json    # path of the key. Environment: PLAY_SERVICE_ACCOUNT_JSON
 
-# GitHub Releases, through the GitHub CLI and its sign-in ("gh auth login").
-# github:
-#   repo: my-name/my-app       # may be another repository than the code's
-#   tag: "v{versionName}"
-#   update_file: true          # update.json, so the app can find new versions
+# Publishing to GitHub Releases, through the GitHub CLI.
+#github:
+#  repo: my-name/my-app     # may be another repository than the code's
+#  tag: "v{versionName}"    # default; also {versionCode}, {flavor}, {profile}
+#  update_file: true        # add update.json, so the app can find new versions
+#  cli: gh                  # default; uses your "gh auth login"
 
-crashlytics:
-  enabled: true
-  cli: firebase                    # uses your `firebase login` session
+# ---- Cleaning up ------------------------------------------------------------
 
-sentry:
-  enabled: true
-  cli: sentry-cli
-  # org: my-org                    # Env: SENTRY_ORG
-  # project: my-app                # Env: SENTRY_PROJECT
-  # url: https://sentry.example.com  # self-hosted only. Env: SENTRY_URL
-  # Auth token: set SENTRY_AUTH_TOKEN in your environment.
+# Builds that keep their symbols and ledger row when they are deleted.
+#delete_policy:
+#  retain_on: [published, alpha, beta, production]    # default; "play" is any upload
+
+# What "prune" removes.
+#retention:
+#  log_days: 90             # default; logs and failed builds older than this
+#  symbols_keep_last: 10    # symbols of older releases, once they were uploaded
 ''';
 }
 
