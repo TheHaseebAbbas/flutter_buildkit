@@ -109,14 +109,16 @@ Set<String>? artifactMappingIds(File artifact) {
 }
 
 /// The processors that [artifact], an APK or AAB, has the app's code for, such
-/// as `arm64-v8a`. Empty when it cannot be read.
+/// as `arm64-v8a`, sorted. Empty when it cannot be read.
 List<String> artifactAbis(File artifact) {
-  final code = RegExp(r'^(?:base/)?lib/([^/]+)/libapp\.so$');
+  // A debug build has no libapp.so, but always Flutter's own library.
+  final code = RegExp(r'^(?:base/)?lib/([^/]+)/lib(?:app|flutter)\.so$');
   try {
-    return [
+    return {
       for (final (name, _) in _zipEntries(artifact, code, namesOnly: true))
         code.firstMatch(name)!.group(1)!,
-    ];
+    }.toList()
+      ..sort();
   } on Object {
     return const [];
   }

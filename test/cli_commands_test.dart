@@ -264,6 +264,17 @@ void main() {
       expect(ledger.records, isEmpty);
       expect('$out', contains('--dart-define-from-file=config/staging.json'));
       expect('$out', contains('--target-platform=android-arm64,android-arm'));
+      expect(
+          await run([
+            'build',
+            'beta-staging',
+            '--skip-pre-build',
+            '--abi',
+            'all',
+            '--dry-run'
+          ], cli: cli),
+          0);
+      expect('$out', contains('=android-arm64,android-arm,android-x64'));
 
       expect(
           await run([

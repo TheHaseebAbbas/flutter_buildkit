@@ -10,7 +10,7 @@ topics:
   - cli
   - android
   - release
-version: 1.0.1
+version: 1.1.0
 
 environment:
   sdk: ^3.5.0

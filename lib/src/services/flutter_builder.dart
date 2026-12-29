@@ -361,10 +361,14 @@ class FlutterBuilder {
 
     final artifacts = <BuildArtifact>[];
     for (final source in outputs) {
+      final abis =
+          request.type.isAndroid ? artifactAbis(source) : const <String>[];
       final name = _paths.artifactFileName(_naming(request, started),
-          suffix: outputs.length > 1
-              ? _abiSuffix(source.path)
-              : (request.type.isFolder ? request.type.name : null));
+          suffix: request.type.isFolder
+              ? request.type.name
+              : abis.isEmpty && outputs.length > 1
+                  ? _abiSuffix(source.path)
+                  : _processors(request.type, abis));
       final dest = File(p.join(outDir, BuildPaths.artifactsFolder, name));
       await dest.parent.create(recursive: true);
       request.type.isFolder
@@ -374,7 +378,7 @@ class FlutterBuilder {
         path: ledger.relativize(dest.path),
         sizeBytes: await dest.length(),
         sha256: (await sha256.bind(dest.openRead()).first).toString(),
-        abis: request.type.isAndroid ? artifactAbis(dest) : const [],
+        abis: abis,
       ));
     }
 
@@ -826,6 +830,15 @@ class FlutterBuilder {
     final d = Directory(outDir);
     if (await d.exists()) await d.delete(recursive: true);
     await pruneEmptyParents(config.outputRoot, d.parent);
+  }
+
+  /// How a file name says which processors [abis] the file is for. A bundle
+  /// normally holds all of them, so only one that lacks some says so.
+  static String? _processors(ArtifactType type, List<String> abis) {
+    if (Abi.values.every((a) => abis.contains(a.folder))) {
+      return type == ArtifactType.apk ? 'universal' : null;
+    }
+    return abis.isEmpty ? null : abis.join('-');
   }
 
   static String? _abiSuffix(String path) {

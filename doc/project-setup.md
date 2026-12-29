@@ -38,9 +38,18 @@ there are several. Each app has its own config, builds and ledger.
 
 ## Set up from the project
 
-`flutter_buildkit autoconfig` (or **Set up from this project** in the menu)
-reads the project and writes `flutter_buildkit.yaml` from what it finds, then
-reloads the app. It detects:
+When the menu starts in a project without a config, it asks whether to set the
+project up. `flutter_buildkit init` and **Set up from this project** in the menu
+do the same at any time, in four steps: what was found, a preview, saving (with
+the lines for `.gitignore`), and the run configurations of VS Code. Cancelling
+before the file is saved writes nothing. `autoconfig` is the former name of
+`init` and still works.
+
+Without a terminal `init` asks nothing, takes everything it finds and leaves
+`.gitignore` and VS Code alone; when there is a config already it stops with
+exit code 73.
+
+It detects:
 
 | Found | Becomes |
 |---|---|

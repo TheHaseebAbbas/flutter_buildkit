@@ -38,7 +38,7 @@ void main() {
       print('$flavor -> $labels');
     }
 
-    title('Suggested config (what `autoconfig` offers to write)');
+    title('Suggested config (what `init` offers to write)');
     for (final s in suggestConfig(project)) {
       print('${s.key.padRight(26)} ${s.value}\n  ${s.reason}');
     }

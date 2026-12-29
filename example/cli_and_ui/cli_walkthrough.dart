@@ -53,7 +53,7 @@ Future<void> main() async {
     await cli(demo.dir, ['list']);
     await cli(demo.dir, ['export', 'csv', p.join(demo.dir, 'ledger.csv')]);
     print('wrote ${File(p.join(demo.dir, 'ledger.csv')).lengthSync()} bytes');
-    await cli(demo.dir, ['init']); // starter flutter_buildkit.yaml
+    await cli(demo.dir, ['init']); // reads the project, asks nothing here
     await cli(demo.dir, ['config']);
 
     title('Errors are written to stderr');
@@ -65,7 +65,7 @@ Future<void> main() async {
     title('Interactive commands (run these in your terminal)');
     for (final line in [
       'dart run flutter_buildkit                  # the menu',
-      'dart run flutter_buildkit autoconfig       # write config from the project',
+      'dart run flutter_buildkit init             # set the project up',
       'dart run flutter_buildkit vscode           # add launch.json entries',
       'dart run flutter_buildkit settings         # edit the config with previews',
       'dart run flutter_buildkit --ui plain       # numbered questions only',

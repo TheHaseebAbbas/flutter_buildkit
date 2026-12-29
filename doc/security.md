@@ -29,6 +29,5 @@
   [Delete rules](builds-and-ledger.md#delete-rules).
 * **Play uploads default to `draft`** and the production track needs explicit
   confirmation (`--yes` on the command line).
-* **Stability.** The package is below 1.0, so a minor version can change the
-  API or defaults. Each change is listed in the changelog; changes that alter
-  behavior say so.
+* **Stability.** [What you can rely on](stability.md) says what an update may
+  change. The changelog lists every change.

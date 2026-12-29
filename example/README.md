@@ -116,7 +116,7 @@ copy:
      runs the real `flutter` (or `fvm flutter` via the `flutter:` config key).
 4. Copy a sample from `configuration/` to your project root as
    `flutter_buildkit.yaml` and adjust it, or run
-   `dart run flutter_buildkit autoconfig` to generate one.
+   `dart run flutter_buildkit init` to generate one.
 
 A build in your own project then looks like this:
 
@@ -267,7 +267,7 @@ old file is kept once as `launch.json.bak`, and an invalid file is left alone.
 
 **`cli_walkthrough.dart`** runs the real command line (`bin/flutter_buildkit.dart`)
 on the demo project: `list`, `export csv`, `init`, `config` and a failing
-`export`. The interactive commands (menu, `autoconfig`, `vscode`, `settings`)
+`export`. The interactive commands (menu, `vscode`, `settings`)
 are listed at the end.
 
 ## Using the CLI in your own project

@@ -114,8 +114,22 @@ enum Abi {
   static Abi parse(String value) => Abi.values.firstWhere(
         (a) => value == a.name || value == a.folder || value == a.platform,
         orElse: () => throw FormatException(
-            'Unknown processor "$value". Use arm64, arm or x64.'),
+            'Unknown processor "$value". Use arm64, arm, x64 or all.'),
       );
+
+  /// Parses one processor or a list of them; `all` stands for every one.
+  static List<Abi> parseAll(Object? value) {
+    final names = [
+      if (value is Iterable)
+        ...value.map((v) => '$v')
+      else if (value != null)
+        '$value',
+    ];
+    final parsed = {
+      for (final n in names) ...n == 'all' ? Abi.values : [parse(n)],
+    };
+    return [...parsed];
+  }
 }
 
 /// What the release checks look at (`checks` in the config).

@@ -64,30 +64,66 @@ class FakeFlutter extends ProcessRunner {
 }
 
 /// A zip with one compressed entry, enough for the reader.
-List<int> zipOf(String name, String content) {
-  final data = ZLibEncoder(raw: true).convert(utf8.encode(content));
-  final nameBytes = utf8.encode(name);
-  final local = ByteData(30)
-    ..setUint32(0, 0x04034b50, Endian.little)
-    ..setUint16(26, nameBytes.length, Endian.little);
-  final central = ByteData(46)
-    ..setUint32(0, 0x02014b50, Endian.little)
-    ..setUint16(10, 8, Endian.little)
-    ..setUint32(20, data.length, Endian.little)
-    ..setUint16(28, nameBytes.length, Endian.little);
+List<int> zipOf(String name, String content) => zipOfAll({name: content});
+
+/// A zip with compressed [entries], enough for the reader.
+List<int> zipOfAll(Map<String, String> entries) {
+  final files = <int>[];
+  final directory = <int>[];
+  for (final MapEntry(key: name, value: content) in entries.entries) {
+    final data = ZLibEncoder(raw: true).convert(utf8.encode(content));
+    final nameBytes = utf8.encode(name);
+    final local = ByteData(30)
+      ..setUint32(0, 0x04034b50, Endian.little)
+      ..setUint16(26, nameBytes.length, Endian.little);
+    final central = ByteData(46)
+      ..setUint32(0, 0x02014b50, Endian.little)
+      ..setUint16(10, 8, Endian.little)
+      ..setUint32(20, data.length, Endian.little)
+      ..setUint16(28, nameBytes.length, Endian.little)
+      ..setUint32(42, files.length, Endian.little);
+    directory
+      ..addAll(central.buffer.asUint8List())
+      ..addAll(nameBytes);
+    files
+      ..addAll(local.buffer.asUint8List())
+      ..addAll(nameBytes)
+      ..addAll(data);
+  }
   final end = ByteData(22)
     ..setUint32(0, 0x06054b50, Endian.little)
-    ..setUint16(10, 1, Endian.little)
-    ..setUint32(12, 46 + nameBytes.length, Endian.little)
-    ..setUint32(16, 30 + nameBytes.length + data.length, Endian.little);
-  return [
-    ...local.buffer.asUint8List(),
-    ...nameBytes,
-    ...data,
-    ...central.buffer.asUint8List(),
-    ...nameBytes,
-    ...end.buffer.asUint8List(),
-  ];
+    ..setUint16(10, entries.length, Endian.little)
+    ..setUint32(12, directory.length, Endian.little)
+    ..setUint32(16, files.length, Endian.little);
+  return [...files, ...directory, ...end.buffer.asUint8List()];
+}
+
+/// Pretends to be flutter: writes one APK or AAB for each entry of [outputs],
+/// a file name with the libraries inside it.
+class FakeAndroidBuild extends ProcessRunner {
+  FakeAndroidBuild(this.projectDir, this.outputs);
+
+  final String projectDir;
+  final Map<String, List<String>> outputs;
+
+  @override
+  Future<int> stream(List<String> command,
+      {String? workingDirectory,
+      Map<String, String>? environment,
+      String? logFile}) async {
+    for (final e in outputs.entries) {
+      File(p.join(projectDir, 'build/app/outputs',
+          e.key.endsWith('.aab') ? 'bundle/release' : 'flutter-apk', e.key))
+        ..createSync(recursive: true)
+        ..writeAsBytesSync(zipOfAll({for (final lib in e.value) lib: 'x'}));
+    }
+    return 0;
+  }
+
+  @override
+  Future<ProcessResult> run(List<String> command,
+          {String? workingDirectory, Map<String, String>? environment}) async =>
+      ProcessResult(0, 0, '{}', '');
 }
 
 void main() {
@@ -157,6 +193,70 @@ void main() {
     expect(record.signing, isNull);
     expect(record.artifacts.single.sha256, isNotEmpty);
     expect(ledger.records, hasLength(1));
+  });
+
+  group('file names say the processors', () {
+    const arm64 = 'lib/arm64-v8a/libapp.so';
+    const arm = 'lib/armeabi-v7a/libapp.so';
+    const x64 = 'lib/x86_64/libapp.so';
+
+    Future<(List<String>, String)> build(Map<String, List<String>> outputs,
+        {bool split = false}) async {
+      final record = await FlutterBuilder(
+              project: project,
+              config:
+                  AppConfig.fromYaml(tmp.path, const {'file_name': '{app}'}),
+              ledger: ledger,
+              runner: FakeAndroidBuild(tmp.path, outputs))
+          .build(BuildRequest(
+        type: outputs.keys.first.endsWith('.aab')
+            ? ArtifactType.aab
+            : ArtifactType.apk,
+        mode: BuildMode.release,
+        versionName: '1.2.0',
+        versionCode: 5,
+        obfuscate: false,
+        splitPerAbi: split,
+      ));
+      return (
+        [for (final a in record.artifacts) p.basename(a.path)]..sort(),
+        record.processorsShort
+      );
+    }
+
+    for (final (what, libs, name, short) in [
+      ('one', [arm64], 'demo-arm64-v8a.apk', 'arm64'),
+      ('two', [x64, arm64], 'demo-arm64-v8a-x86_64.apk', 'arm64, x64'),
+      ('all', [arm64, arm, x64], 'demo-universal.apk', 'all'),
+      ('a debug build', ['lib/x86_64/libflutter.so'], 'demo-x86_64.apk', 'x64'),
+      ('unknown', ['classes.dex'], 'demo.apk', '-'),
+    ]) {
+      test('APK: $what', () async {
+        final (names, processors) = await build({'app-release.apk': libs});
+        expect(names, [name]);
+        expect(processors, short);
+      });
+    }
+
+    test('split', () async {
+      final (names, processors) = await build({
+        'app-arm64-v8a-release.apk': [arm64],
+        'app-armeabi-v7a-release.apk': [arm],
+        'app-x86_64-release.apk': [x64],
+      }, split: true);
+      expect(names,
+          ['demo-arm64-v8a.apk', 'demo-armeabi-v7a.apk', 'demo-x86_64.apk']);
+      expect(processors, 'all, split');
+    });
+
+    test('a bundle says it only when it lacks one', () async {
+      Future<List<String>> bundle(List<String> libs) async => (await build({
+            'app-release.aab': [for (final l in libs) 'base/$l']
+          }))
+              .$1;
+      expect(await bundle([arm64, arm, x64]), ['demo.aab']);
+      expect(await bundle([arm64, arm]), ['demo-arm64-v8a-armeabi-v7a.aab']);
+    });
   });
 
   test('keeps the small copy of the engine only when it is of this build',

@@ -126,7 +126,8 @@ void addCommandOptions(ArgParser parser) {
     ..addFlag('split-per-abi',
         negatable: false, help: 'build: one APK per ABI.')
     ..addMultiOption('abi',
-        help: 'build: processors, arm64, arm or x64 (default: the config).',
+        help:
+            'build: processors, arm64, arm, x64 or all (default: the config).',
         splitCommas: true)
     ..addMultiOption('profile', help: 'list/export: filter by profile.')
     ..addMultiOption('arg',
@@ -379,6 +380,7 @@ class Cli {
             'Flavor',
             'Mode',
             'Type',
+            'Processors',
             'Version',
             'Size',
             'Status',
@@ -390,6 +392,7 @@ class Cli {
                 r.flavorLabel,
                 r.mode.name,
                 r.type.name,
+                r.processorsShort,
                 r.version,
                 r.artifactsDeleted || r.isFailed
                     ? '-'
@@ -927,9 +930,7 @@ class Cli {
     final modes = [
       for (final m in a['mode'] as List<String>) BuildMode.parse(m),
     ];
-    final abis = a.wasParsed('abi')
-        ? [for (final x in a['abi'] as List<String>) Abi.parse(x)]
-        : null;
+    final abis = a.wasParsed('abi') ? Abi.parseAll(a['abi']) : null;
     final versionName = a['version-name'] as String?;
     final versionCode = a['build-number'] == null
         ? null

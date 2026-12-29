@@ -95,7 +95,7 @@ class SettingsScreen {
         'Entry points',
         'Flavors',
         'Review changes',
-        'Auto-configure from this project',
+        'Set up from this project',
         dirty ? 'Save and reload' : 'Save and reload (no changes)',
       ];
       final hints = [
@@ -442,13 +442,23 @@ class SettingsScreen {
   Future<String?> autoConfigure() async =>
       await _autoConfigure() ? savePath : null;
 
+  /// Creates the file with everything that was found, without asking. Returns
+  /// the saved path, or null when it could not be written.
+  Future<String?> setUpWithoutAsking() async {
+    for (final s in suggestConfig(project)) {
+      editor = editor.set(s.path, s.value);
+    }
+    return await _save(confirm: false) ? savePath : null;
+  }
+
   // ---- auto configuration -----------------------------------------------------
 
-  /// Reads the project, lets the user tick what to apply (with a preview)
-  /// and writes the file. True when the file was written.
+  /// The setup wizard: what was found, a preview, saving, and the run
+  /// configurations of VS Code. Cancelling before the file is saved writes
+  /// nothing. True when the file was written.
   Future<bool> _autoConfigure() async {
     console
-      ..heading('Auto-configure')
+      ..heading('Step 1 of 4: what was found')
       ..note('Reading ${project.dir} ...');
     final all = suggestConfig(project);
     final fresh = <Suggestion>[];
@@ -465,18 +475,22 @@ class SettingsScreen {
         fresh.add(s);
       }
     }
-    if (fresh.isEmpty) {
+    final hasFile = File(savePath).existsSync();
+    if (fresh.isEmpty && hasFile) {
       console.out('Nothing to change: ${all.length} detected '
           'setting${all.length == 1 ? '' : 's'} already match the file.');
       return false;
     }
-    if (same > 0) console.note('$same detected settings already match.');
+    if (same > 0) {
+      console.note(hasFile
+          ? '$same detected settings already match.'
+          : '$same detected settings are the defaults already.');
+    }
 
     String show(Object? v) => v is List ? '[${v.join(', ')}]' : '$v';
     final labels = [for (final s in fresh) '${s.key} = ${show(s.value)}'];
     // With no file yet everything is new. With one, keys that are not set
     // are ticked, and changing a value you already set is opt-in.
-    final hasFile = File(savePath).existsSync();
     bool isSet(Suggestion s) => hasFile && editor.raw(s.path) != null;
     final hints = [
       for (final s in fresh)
@@ -484,13 +498,19 @@ class SettingsScreen {
             ? '${s.reason}; file has ${show(editor.raw(s.path))}'
             : s.reason,
     ];
-    final picks = await console.chooseMany('Detected settings', labels,
-        ticked: {
-          for (var i = 0; i < fresh.length; i++)
-            if (!isSet(fresh[i])) i,
-        },
-        hints: hints);
-    if (picks == null || picks.isEmpty) return false;
+    final picks = fresh.isEmpty
+        ? const <int>[]
+        : await console.chooseMany('Detected settings', labels,
+            ticked: {
+              for (var i = 0; i < fresh.length; i++)
+                if (!isSet(fresh[i])) i,
+            },
+            hints: hints);
+    // With no file yet, nothing ticked still means a file with the defaults.
+    if (picks == null || (picks.isEmpty && hasFile)) {
+      console.note('Nothing was written.');
+      return false;
+    }
 
     var next = editor;
     try {
@@ -499,8 +519,7 @@ class SettingsScreen {
       }
       final draft = _build(next);
       final ctx = _context;
-      console.out('');
-      console.out(console.style.bold('Result'));
+      console.heading('Step 2 of 4: preview');
       final layout =
           globalSettings().firstWhere((d) => d.key == 'output_layout');
       for (final line in layout.preview(draft, ctx).take(3)) {
@@ -518,14 +537,16 @@ class SettingsScreen {
       console.error('$e');
       return false;
     }
-    if (!await console.confirm('Write $savePath and reload?',
-        defaultValue: true)) {
+    console.heading('Step 3 of 4: save');
+    if (!await console.confirm('Write $savePath?', defaultValue: true)) {
+      console.note('Nothing was written.');
       return false;
     }
     editor = next;
     final saved = await _save(confirm: false);
     if (saved) {
       await _offerGitignore();
+      console.heading('Step 4 of 4: VS Code');
       if (await console.confirm(
           'Also create or update .vscode/launch.json with run '
           'configurations for these flavors and entry points?',
@@ -547,8 +568,12 @@ class SettingsScreen {
         '.local file is for secrets and machine paths, commit the main '
         'config)',
         defaultValue: true)) {
-      addToGitignore(project, missing);
-      console.success('.gitignore updated');
+      try {
+        addToGitignore(project, missing);
+        console.success('.gitignore updated');
+      } on FileSystemException catch (e) {
+        console.error('$e');
+      }
     }
   }
 

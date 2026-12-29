@@ -26,9 +26,19 @@ void main() {
     expect(await run(['list']), 66);
   });
 
-  test('init over an existing config exits 73', () async {
+  test('init without a terminal takes what it finds, once', () async {
+    File(p.join(tmp.path, 'android/app/build.gradle'))
+      ..createSync(recursive: true)
+      ..writeAsStringSync('defaultConfig { applicationId "com.demo" }\n'
+          'productFlavors { dev { } }');
     expect(await run(['init']), 0);
+    final file = File(p.join(tmp.path, 'flutter_buildkit.yaml'));
+    final text = file.readAsStringSync();
+    expect(text, contains('package_name: com.demo'));
+    expect(File(p.join(tmp.path, '.gitignore')).existsSync(), isFalse);
     expect(await run(['init']), 73);
+    expect(await run(['autoconfig']), 73);
+    expect(file.readAsStringSync(), text);
   });
 
   test('delete without --yes exits 64', () async {
