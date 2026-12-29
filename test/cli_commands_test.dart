@@ -63,6 +63,20 @@ void main() {
         .writeAsStringSync(jsonEncode({'id': r.id}));
   }
 
+  test('trace auto warns when the build has no id to check', () async {
+    await ledger.add(rec('20261001-a'));
+    final crash = File(p.join(tmp.path, 'crash.txt'))
+      ..writeAsStringSync("app 1.0.0+1\nbuild_id: 'deadbeef01'\n#00 abs 1");
+    await run(['trace', 'auto', '--file', crash.path],
+        cli: Cli(
+            project: FlutterProject(tmp.path),
+            config: AppConfig.fromYaml(tmp.path, const {}),
+            ledger: ledger,
+            out: out,
+            err: err));
+    expect('$err', contains('has no recorded build id'));
+  });
+
   group('list and export', () {
     setUp(() async {
       await ledger.add(rec('20261001-a', flavor: 'dev'));

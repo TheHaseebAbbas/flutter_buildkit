@@ -4,6 +4,9 @@
   again because the Android code had not changed. It is matched to the APK or
   AAB by its R8 id, not by its date, and a file of another build is refused
   with a warning.
+- `trace` no longer uses a build only because the version matches when the
+  crash names a build id that build does not have. `trace auto` also warns when
+  the id cannot be checked.
 
 ## 0.2.2 - 2026-10-06
 

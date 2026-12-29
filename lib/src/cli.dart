@@ -669,9 +669,9 @@ class Cli {
       err.writeln('Using build ${r.id} (${r.version}).');
     } else {
       r = _pick(rest).single;
-      if (buildMismatchWarning(r, text) case final w?) {
-        err.writeln('Warning: $w');
-      }
+    }
+    if (buildMismatchWarning(r, text) case final w?) {
+      err.writeln('Warning: $w');
     }
     final kind = switch (a['kind'] as String?) {
       null => null,
