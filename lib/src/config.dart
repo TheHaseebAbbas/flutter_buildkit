@@ -139,9 +139,7 @@ class ProfileConfig {
         flavor: y['flavor'] as String?,
         type: ArtifactType.parse(y['type'] as String? ?? 'apk'),
         mode: BuildMode.parse(y['mode'] as String? ?? 'release'),
-        abis: y['abis'] == null
-            ? null
-            : [for (final a in _stringList(y['abis'])) Abi.parse(a)],
+        abis: y['abis'] == null ? null : Abi.parseAll(y['abis']),
         obfuscate: y['obfuscate'] as bool?,
         splitPerAbi: y['split_per_abi'] as bool?,
         target: y['target'] as String?,
@@ -914,7 +912,7 @@ class AppConfig {
 
   static List<Abi> _abis(Object? v) {
     try {
-      return [for (final a in _stringList(v)) Abi.parse(a)];
+      return Abi.parseAll(v);
     } on FormatException catch (e) {
       throw ConfigException('abis: ${e.message}');
     }

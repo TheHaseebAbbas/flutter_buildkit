@@ -15,9 +15,23 @@ void main() {
         () => config({
               'abis': ['arm65']
             }),
-        error('arm64, arm or x64'));
+        error('arm64, arm, x64 or all'));
     expect(() => config('dev'), error('profiles.x'));
     expect(config(null).profiles['x']!.type, ArtifactType.apk);
+  });
+
+  test('all stands for every processor, in a list or alone', () {
+    for (final value in <Object>[
+      'all',
+      ['all'],
+      ['arm64', 'all'],
+    ]) {
+      expect(config({'abis': value}).profiles['x']!.abis,
+          unorderedEquals(Abi.values));
+      expect(AppConfig.fromYaml('.', {'abis': value}).abis,
+          unorderedEquals(Abi.values));
+    }
+    expect(AppConfig.fromYaml('.', const {'abis': 'arm64'}).abis, [Abi.arm64]);
   });
 
   test('a layout can use the profile', () {
