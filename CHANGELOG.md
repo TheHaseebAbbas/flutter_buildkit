@@ -8,6 +8,7 @@
   crash names a build id that build does not have. `trace auto` also warns when
   the id cannot be checked.
 - A local function called `main` is no longer taken for an entry point.
+- App ids and suffixes that Gradle keeps in a variable are found.
 
 ## 0.2.2 - 2026-10-06
 

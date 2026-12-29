@@ -37,6 +37,34 @@ android {
       expect(f[0].applicationId, 'com.example.stg');
     });
 
+    test('ids kept in a variable', () {
+      expect(parseDefaultApplicationId('''
+val appId: String = "com.example.app"
+android {
+    namespace = appId
+    defaultConfig {
+        applicationId = appId
+    }
+}'''), 'com.example.app');
+      expect(parseGradleFlavors('''
+def appId = 'com.example.app'
+def devSuffix = '.dev'
+android {
+  defaultConfig { applicationId appId }
+  productFlavors { dev { applicationIdSuffix devSuffix } }
+}''').single.applicationId, 'com.example.app.dev');
+    });
+
+    test('an id that cannot be read for certain is null', () {
+      for (final value in ['missing', 'find("id")', 'ids.app']) {
+        expect(
+            parseDefaultApplicationId(
+                'val ids = "x"\ndefaultConfig {\n applicationId = $value\n}'),
+            isNull,
+            reason: value);
+      }
+    });
+
     test('no productFlavors block means no flavors', () {
       expect(parseGradleFlavors('android { defaultConfig { } }'), isEmpty);
     });
