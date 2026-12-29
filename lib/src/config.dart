@@ -334,6 +334,8 @@ class AppConfig {
     this.knownClasses = const [],
     this.buildIdPattern,
     this.changelogs = const {},
+    this.beforeBuild = const [],
+    this.afterBuild = const [],
     this.github = const GitHubConfig(),
     this.play = const PlayConfig(),
     this.crashlytics = const CrashlyticsConfig(),
@@ -445,6 +447,12 @@ class AppConfig {
 
   /// Changelog files by language (`changelogs`), the source of release notes.
   final Map<String, String> changelogs;
+
+  /// Commands run before each build (`hooks.before_build`).
+  final List<List<String>> beforeBuild;
+
+  /// Commands run after each build that succeeded (`hooks.after_build`).
+  final List<List<String>> afterBuild;
 
   /// The checks for a build of [profile]: the profile's over the config's.
   Map<ReleaseCheck, CheckMode> checksFor(String? profile) =>
@@ -569,6 +577,8 @@ class AppConfig {
     'crashlytics.cli': ['crashlytics', 'cli'],
     'sentry.cli': ['sentry', 'cli'],
     'github.cli': ['github', 'cli'],
+    'hooks.before_build': ['hooks', 'before_build'],
+    'hooks.after_build': ['hooks', 'after_build'],
     'android.retrace': ['android', 'retrace'],
     'android.ndk_stack': ['android', 'ndk_stack'],
   };
@@ -596,7 +606,8 @@ class AppConfig {
       final v = at(shared, e.value);
       if (v == null || env.containsKey(_commandEnv[e.key])) continue;
       if ('${at(merged, e.value)}' != '$v') continue;
-      out[e.key] = v is List ? v.join(' ') : '$v';
+      out[e.key] =
+          v is List ? v.join(e.key.startsWith('hooks') ? ' ; ' : ' ') : '$v';
     }
     return out;
   }
@@ -637,6 +648,8 @@ class AppConfig {
           knownClasses: c.knownClasses,
           buildIdPattern: c.buildIdPattern,
           changelogs: c.changelogs,
+          beforeBuild: c.beforeBuild,
+          afterBuild: c.afterBuild,
           github: c.github,
           play: c.play,
           crashlytics: c.crashlytics,
@@ -656,6 +669,7 @@ class AppConfig {
       {Map<String, String> env = const {},
       String? configFile,
       String? localConfigFile}) {
+    _checkKeys(y, _keys, '');
     final playY = _map(y['play']);
     final crashY = _map(y['crashlytics']);
     final sentryY = _map(y['sentry']);
@@ -718,6 +732,8 @@ class AppConfig {
       changelogs: {
         for (final e in _map(y['changelogs']).entries) '${e.key}': '${e.value}',
       },
+      beforeBuild: _hooks(y, 'before_build'),
+      afterBuild: _hooks(y, 'after_build'),
       buildIdPattern: _pattern(_map(y['trace'])['build_id_pattern']),
       github: GitHubConfig.fromYaml(_map(y['github'])),
       play: PlayConfig(
@@ -743,6 +759,105 @@ class AppConfig {
     );
   }
 
+  /// Every setting. A map holds the settings below a key, `*` stands for any
+  /// name, and null means that the reader of that key checks what is in it.
+  static const _keys = <String, Object?>{
+    'output_dir': null,
+    'output_layout': null,
+    'file_name': null,
+    'entry_points': null,
+    'ledger': null,
+    'flutter': null,
+    'obfuscate': null,
+    'split_per_abi': null,
+    'extra_build_args': null,
+    'abis': null,
+    'checks': null,
+    'expected_signer': null,
+    'known_classes': null,
+    'changelogs': null,
+    'profiles': null,
+    'hooks': {'before_build': null, 'after_build': null},
+    'trace': {'build_id_pattern': null},
+    'github': {'repo': null, 'tag': null, 'update_file': null, 'cli': null},
+    'pre_build': {
+      'clean': null,
+      'build_runner': null,
+      'gen_l10n': null,
+      'build_runner_args': null,
+    },
+    'flavors': {
+      '*': {
+        'target': null,
+        'dart_define_file': null,
+        'package_name': null,
+        'firebase_app_id': null,
+        'sentry_project': null,
+        'extra_args': null,
+        'entry_points': null,
+      },
+    },
+    'play': {
+      'service_account_json': null,
+      'default_track': null,
+      'default_release_status': null,
+      'upload_mapping': null,
+    },
+    'crashlytics': {'enabled': null, 'cli': null},
+    'sentry': {
+      'enabled': null,
+      'cli': null,
+      'org': null,
+      'project': null,
+      'auth_token': null,
+      'url': null,
+    },
+    'android': {'retrace': null, 'ndk_stack': null},
+    'retention': {'log_days': null, 'symbols_keep_last': null},
+    'delete_policy': {'retain_on': null},
+  };
+
+  /// A typing mistake must not turn off a check in silence.
+  static void _checkKeys(
+      Map<Object?, Object?> y, Map<String, Object?> known, String where) {
+    for (final e in y.entries) {
+      final key = '${e.key}';
+      if (!known.containsKey(key) && !known.containsKey('*')) {
+        final near = known.keys
+            .where((k) => _distance(key, k) <= 1 + k.length ~/ 5)
+            .toList()
+          ..sort((a, b) => _distance(key, a).compareTo(_distance(key, b)));
+        throw ConfigException('Unknown setting "$where$key". '
+            '${near.isEmpty ? 'Use ${known.keys.join(', ')}.' : 'Did you mean "$where${near.first}"?'}');
+      }
+      final below = known[key] ?? known['*'];
+      if (below is! Map<String, Object?> || e.value == null) continue;
+      final value = e.value;
+      if (value is! Map) {
+        throw ConfigException('$where$key must hold settings, such as '
+            '${below.keys.first == '*' ? 'a name' : below.keys.first}.');
+      }
+      _checkKeys(value, below, '$where$key.');
+    }
+  }
+
+  /// How many letters to add, drop or change to get from [a] to [b].
+  static int _distance(String a, String b) {
+    var row = List.generate(b.length + 1, (i) => i);
+    for (var i = 0; i < a.length; i++) {
+      final next = [i + 1];
+      for (var j = 0; j < b.length; j++) {
+        next.add([
+          row[j + 1] + 1,
+          next[j] + 1,
+          row[j] + (a[i] == b[j] ? 0 : 1),
+        ].reduce((x, y) => x < y ? x : y));
+      }
+      row = next;
+    }
+    return row.last;
+  }
+
   static Map<ReleaseCheck, CheckMode> _checks(Object? v, String where) {
     if (v == null) return const {};
     if (v is! Map) {
@@ -758,6 +873,21 @@ class AppConfig {
                 orElse: () => throw ConfigException(
                     '$where.${e.key} must be off, warn or error.')),
     };
+  }
+
+  static List<List<String>> _hooks(Map<Object?, Object?> y, String key) {
+    final v = _map(y['hooks'])[key];
+    if (v == null) return const [];
+    if (v is! List) {
+      throw ConfigException('hooks.$key must be a list of commands.');
+    }
+    return [
+      for (final command in v)
+        switch (_command(command, const [])) {
+          [] => throw ConfigException('hooks.$key has an empty command.'),
+          final parts => parts,
+        },
+    ];
   }
 
   static RegExp? _pattern(Object? v) {
@@ -1023,6 +1153,12 @@ flavors:
 #     mode: release
 #     abis: [arm64]
 #     dart_define_file: config/staging.json
+
+# Your own commands around every build. They get FBK_BUILD_DIR, FBK_FLAVOR,
+# FBK_PROFILE, FBK_TYPE, FBK_MODE and FBK_VERSION.
+# hooks:
+#   before_build: [dart run tool/check.dart]
+#   after_build: [dart run tool/notify.dart]
 
 # What must be right before a release is handed out: off, warn or error. An
 # error stops the build, or marks the finished one as rejected.

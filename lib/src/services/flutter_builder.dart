@@ -313,8 +313,20 @@ class FlutterBuilder {
     log('\$ $commandLine\n');
     final logFile = p.join(outDir, buildLogName);
     await File(logFile).writeAsString('\$ $commandLine\n');
+    String? flutterVersion;
+    Future<Never> fail(BuildFailure failure) async {
+      await _recordFailure(
+          request, id, started, outDir, commandLine, failure, flutterVersion);
+      throw BuildException('${failure.message} The log is in '
+          '${p.join(outDir, buildLogName)}.');
+    }
+
+    if (await _hooks(config.beforeBuild, request, outDir, logFile)
+        case final problem?) {
+      await fail(BuildFailure(1, 'before_build: $problem.'));
+    }
     final flutterInfo = await _flutterInfo();
-    final flutterVersion = flutterInfo['frameworkVersion'] as String?;
+    flutterVersion = flutterInfo['frameworkVersion'] as String?;
     final before = _snapshot(request.type);
     final int exitCode;
     try {
@@ -326,13 +338,6 @@ class FlutterBuilder {
           '${e.message}. Is Flutter on your PATH? Set "flutter:" in the config '
           'or FBK_FLUTTER otherwise.');
     }
-    Future<Never> fail(BuildFailure failure) async {
-      await _recordFailure(
-          request, id, started, outDir, commandLine, failure, flutterVersion);
-      throw BuildException('${failure.message} The log is in '
-          '${p.join(outDir, buildLogName)}.');
-    }
-
     if (exitCode != 0) {
       await fail(BuildFailure(
           exitCode, 'flutter build failed with exit code $exitCode.'));
@@ -444,7 +449,38 @@ class FlutterBuilder {
       throw BuildException('Built, but rejected: ${rejections.join('; ')}. '
           'The files are in $outDir.');
     }
+    if (await _hooks(config.afterBuild, request, outDir, logFile)
+        case final problem?) {
+      throw BuildException('Built and kept in $outDir, but after_build: '
+          '$problem.');
+    }
     return record;
+  }
+
+  /// Runs [commands] in order and returns what went wrong, or null.
+  Future<String?> _hooks(List<List<String>> commands, BuildRequest r,
+      String outDir, String logFile) async {
+    for (final command in commands) {
+      final text = describeCommand(command);
+      log('\$ $text\n');
+      try {
+        final code = await runner.stream(command,
+            workingDirectory: project.dir,
+            logFile: logFile,
+            environment: {
+              'FBK_BUILD_DIR': outDir,
+              'FBK_FLAVOR': r.flavor ?? '',
+              'FBK_PROFILE': r.profile ?? '',
+              'FBK_TYPE': r.type.name,
+              'FBK_MODE': r.mode.name,
+              'FBK_VERSION': '${r.versionName}+${r.versionCode}',
+            });
+        if (code != 0) return '"$text" failed with exit code $code';
+      } on ProcessException catch (e) {
+        return '"$text" could not be started: ${e.message}';
+      }
+    }
+    return null;
   }
 
   /// Keeps the folder (with `build.log`) and adds a `failed` row, so a

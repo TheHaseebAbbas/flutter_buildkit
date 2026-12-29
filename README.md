@@ -2,8 +2,8 @@
 
 [![pub package](https://img.shields.io/pub/v/flutter_buildkit.svg)](https://pub.dev/packages/flutter_buildkit)
 
-An interactive console app that builds your Flutter project (APK, AAB, IPA),
-files every build in a predictable folder tree, and keeps a **ledger** of what
+An interactive console app that builds your Flutter project (APK, AAB, IPA, web
+and desktop), files every build in a predictable folder tree, and keeps a **ledger** of what
 was built, published, uploaded to Google Play and symbolicated.
 
 It is also a Dart library: everything the menu does can be called from code.
@@ -33,6 +33,9 @@ It is also a Dart library: everything the menu does can be called from code.
 | Keep crash symbols and send them to Crashlytics or Sentry | **Upload debug symbols** |
 | De-obfuscate a crash trace from the field | **Trace a crash** |
 | Free disk space without losing what you need for crash tracing | **Delete builds** |
+| Give a build with all its settings a name, and stop a wrong one before it goes out | [Profiles and release checks](doc/configuration.md#profiles) |
+| Raise the version, and publish to GitHub Releases with notes from the changelog | `version`, `publish --to github` |
+| Let an app outside the stores find its updates | [The update file](doc/update-file.md) |
 | Hand the build history to a spreadsheet or another tool | **Export ledger** (CSV, TSV, JSON) |
 | Skip the setup work | **Set up from this project**, **VS Code launch.json**, **Settings** |
 
@@ -69,6 +72,7 @@ Other commands:
 | `list` | Print the ledger as a table (`--flavor`, `--status`, `--since`, `--limit`, `--json`). |
 | `export <csv\|tsv\|json> [file]` | Write the ledger in another format. |
 | `doctor`, `verify`, `prune` | Check the setup, compare the ledger with the disk, apply retention. |
+| `version <major\|minor\|patch\|build\|1.2.0+7>` | Raise the version in `pubspec.yaml` (`--commit`, `--tag`). |
 | `build`, `publish`, `mark`, `symbols`, `trace`, `delete` | The menu's actions without prompts, with exit codes and `--json`, for CI. See [Using it in CI](doc/ci.md). |
 
 Options: `-C <project dir>`, `-c <config file>`, `--ledger <file>`,
@@ -207,10 +211,10 @@ trace, even for released builds whose files were deleted:
 
 The services behind the menu are public: building, the ledger, delete rules,
 Google Play upload, symbol upload, crash tracing, exports and `Cli` (the
-non-interactive commands). The menu itself (`App`, the settings editor and
-launch.json screens, `WindowsConsole`) is internal since 0.2.0 and may change
-without notice. The package is below 1.0: a minor version can break the API,
-and the [changelog](CHANGELOG.md) says what changed.
+non-interactive commands). The menu itself (`App`, the settings editor, the
+launch.json screens and the prompt toolkit) is internal and may change
+without notice. [What you can rely on](doc/stability.md) says what each kind of
+update may change.
 
 ```dart
 import 'package:flutter_buildkit/flutter_buildkit.dart';
@@ -257,7 +261,7 @@ dart run example/ledger_and_exports/ledger_and_exports.dart   # ledger + CSV/TSV
 | [`ledger_and_exports`](example/ledger_and_exports) | The ledger and its exports |
 | [`symbols_and_traces`](example/symbols_and_traces) | Symbol uploads and crash traces |
 | [`vscode_and_autoconfig`](example/vscode_and_autoconfig) | Project detection and `launch.json` |
-| [`cli_and_ui`](example/cli_and_ui) | CLI commands and the prompt toolkit |
+| [`cli_and_ui`](example/cli_and_ui) | CLI commands |
 
 To use them: clone the repo, run `dart pub get`, then `dart run <file>` from the
 package root. To use the code in your own project, copy a snippet, import
@@ -270,6 +274,8 @@ runner. Full steps, a run-everything script and troubleshooting are in the
 - [Configuration](doc/configuration.md): every key, environment variables, Google Play, symbols
 - [Project setup](doc/project-setup.md): entry points, auto-configuration, VS Code, settings editor
 - [Security notes](doc/security.md): config trust, secrets, what is sent where
+- [The update file](doc/update-file.md): how an app outside the stores finds new versions
+- [What you can rely on](doc/stability.md): what an update may change
 - [Using it in CI](doc/ci.md): commands for scripts, exit codes, GitHub Actions
 - [Builds, folders and the ledger](doc/builds-and-ledger.md): layouts, status, delete rules, crash tracing
 - [API reference](https://pub.dev/documentation/flutter_buildkit/latest/)

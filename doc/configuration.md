@@ -60,9 +60,18 @@ line options win for their own settings.
 | `sentry.auth_token` | none | Prefer the `SENTRY_AUTH_TOKEN` variable. |
 | `android.retrace`, `android.ndk_stack` | found on PATH / SDK | Tools for "Trace a crash". |
 | `trace.build_id_pattern` | Dart's `build_id: '...'` | How your app's own crash log names its build: a regular expression with one group around the id, e.g. `'Build ([0-9a-f]{32})'`. Frames may be plain addresses (`#0 0x8da2b1`). |
+| `hooks.before_build` | none | List of commands to run before each build, in the project folder. One that fails stops the build. |
+| `hooks.after_build` | none | List of commands to run after each build that succeeded. One that fails makes the run fail; the build is kept. |
 | `delete_policy.retain_on` | `[published, alpha, beta, production]` | What keeps a build's symbols and row when it is deleted: `published` (marked published), `play` (any Play upload) or Play track names. Uploads to `internal` do not count by default. |
 | `retention.log_days` | `90` | `prune` removes `build.log` and failed builds older than this many days. |
 | `retention.symbols_keep_last` | none | `prune` removes the local symbols of released builds beyond the newest N per app and flavor, only when already uploaded to Crashlytics or Sentry. |
+
+An unknown key is an error, with a suggestion when it looks like a typing
+mistake.
+
+The hooks get `FBK_BUILD_DIR`, `FBK_FLAVOR`, `FBK_PROFILE`, `FBK_TYPE`, `FBK_MODE` and
+`FBK_VERSION` (`1.2.0+42`) in their environment. They are started without a shell:
+for pipes or `&&`, call a script.
 
 ## Profiles
 
@@ -125,7 +134,7 @@ their passwords.
 ## Trusting a config
 
 A config can name programs the tool starts (`flutter`, `crashlytics.cli`,
-`sentry.cli`, `android.retrace`, `android.ndk_stack`). The first time a shared
+`sentry.cli`, `github.cli`, `hooks`, `android.retrace`, `android.ndk_stack`). The first time a shared
 `flutter_buildkit.yaml` sets any of them, the menu lists them and asks
 "Trust this config?"; the answer is stored per project and per set of
 commands in `~/.flutter_buildkit/trusted.json`, so changing a command asks

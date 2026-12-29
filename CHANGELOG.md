@@ -1,4 +1,17 @@
-## Unreleased
+## 1.0.0 - 2026-12-29
+
+The settings, the ledger, the commands and the Dart API are stable from here:
+`doc/stability.md` says what an update may change. Old ledgers open as they are.
+
+What you may have to change:
+
+- **An unknown setting is an error**, with a suggestion. It used to be ignored, so
+  a typing mistake could turn something off without a word.
+- **`trace`** refuses a crash of another build, and `trace auto --json` prints
+  other fields; see Crashes.
+- **The library exports less.** The prompt toolkit (`Console`, `SelectModel`,
+  `Key`, `Style`, `renderTable`), the settings model and the JSONC helpers are
+  internal now.
 
 Fixes:
 
@@ -32,6 +45,13 @@ Builds:
 - New types `web`, `windows`, `macos` and `linux`. The app folder is stored as one
   zip. Desktop builds keep their Dart symbols; `flutter build web` has neither
   flavors nor obfuscation.
+- `hooks.before_build` and `hooks.after_build` run your own commands around every
+  build. They pass the same trust question as other commands of the config.
+- Flavors of several dimensions are offered together, as Flutter needs them
+  (`devFree`), with the right application id.
+- In a monorepo (a pub workspace or `melos.yaml`) the menu asks which app you mean;
+  commands for scripts name the apps to give to `-C`.
+- `doctor` says when it cannot find the application id, and which setting to use.
 
 Crashes:
 

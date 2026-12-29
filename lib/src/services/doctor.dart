@@ -6,6 +6,7 @@ import 'package:path/path.dart' as p;
 import '../config.dart';
 import '../flutter_project.dart';
 import '../ledger/ledger.dart';
+import '../model/build_options.dart';
 import 'play_publisher.dart';
 import 'process_runner.dart';
 import 'symbolicator.dart';
@@ -112,6 +113,7 @@ class Doctor {
     }
     checks.add(_androidTool('retrace', config.androidRetrace));
     checks.add(_androidTool('ndk-stack', config.androidNdkStack));
+    if (project.supports(ArtifactType.apk)) checks.add(_applicationId());
     checks.add(await _playKey(online));
     checks.add(_outputDir());
     checks.add(await _disk());
@@ -120,6 +122,26 @@ class Doctor {
       checks.add(DoctorCheck('config', CheckLevel.warn, w));
     }
     return checks;
+  }
+
+  DoctorCheck _applicationId() {
+    final flavors = project.flavors;
+    final missing = [
+      for (final f in flavors)
+        if ((config.flavors[f]?.packageName ?? project.packageName(f)) == null)
+          f,
+    ];
+    if (flavors.isEmpty && project.packageName(null) == null) {
+      return const DoctorCheck(
+          'application id', CheckLevel.warn, 'not found in the Gradle file',
+          hint: 'Set package_name in a profile, so builds of different apps '
+              'are told apart.');
+    }
+    return missing.isEmpty
+        ? const DoctorCheck('application id', CheckLevel.ok, 'found')
+        : DoctorCheck('application id', CheckLevel.warn,
+            'not found in the Gradle file for ${missing.join(', ')}',
+            hint: 'Set flavors.${missing.first}.package_name in the config.');
   }
 
   Future<DoctorCheck> _tool(

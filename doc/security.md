@@ -1,6 +1,6 @@
 # Security notes
 
-* **The config runs commands.** `flutter`, `crashlytics.cli`, `sentry.cli`,
+* **The config runs commands.** `flutter`, `hooks`, `github.cli`, `crashlytics.cli`, `sentry.cli`,
   `android.retrace` and `android.ndk_stack` name programs the tool starts.
   Treat `flutter_buildkit.yaml` in a repository you cloned like a Makefile:
   read it before running the tool there. The menu shows these commands and

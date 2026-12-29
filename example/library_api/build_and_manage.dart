@@ -39,20 +39,10 @@ Future<void> main() async {
     }
 
     title('List the ledger (newest first)');
-    print(renderTable(
-      ['Flavor', 'Mode', 'Type', 'Version', 'Status', 'Size'],
-      [
-        for (final r in ledger.records)
-          [
-            r.flavorLabel,
-            r.mode.name,
-            r.type.name,
-            r.version,
-            r.status.code,
-            formatBytes(r.totalSize),
-          ],
-      ],
-    ));
+    for (final r in ledger.records) {
+      print('${r.flavorLabel}  ${r.mode.name}  ${r.type.name}  ${r.version}  '
+          '${r.status.code}  ${r.totalSize} bytes');
+    }
 
     title('Mark the prod build as published');
     final manager = BuildManager(ledger);
