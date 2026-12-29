@@ -47,8 +47,7 @@ project root:
 ```sh
 dart pub add --dev flutter_buildkit
 flutter pub get
-dart run flutter_buildkit init   # optional: write a commented flutter_buildkit.yaml
-dart run flutter_buildkit        # open the menu
+dart run flutter_buildkit        # open the menu; the first time it offers to set the project up
 ```
 
 Commit `flutter_buildkit.yaml` so the team shares it. Add `app_builds/` and the
@@ -64,8 +63,7 @@ Other commands:
 
 | Command | Does |
 |---|---|
-| `init` | Write a starter `flutter_buildkit.yaml`. |
-| `autoconfig` | Read the project and write `flutter_buildkit.yaml` from it. |
+| `init` | Set the project up step by step: read it and write a commented `flutter_buildkit.yaml`. |
 | `vscode` | Add a run configuration per flavor, entry point and mode to `.vscode/launch.json`. |
 | `settings` | Edit the config with live previews. |
 | `config` | Show the settings in effect (secrets masked). |
@@ -187,10 +185,11 @@ Keep secrets in the environment (`PLAY_SERVICE_ACCOUNT_JSON`,
 variables and Google Play setup are in [Configuration](doc/configuration.md).
 Ready-to-copy files are in [`example/configuration`](example/configuration).
 
-Not sure what to write? Run `dart run flutter_buildkit autoconfig`. It reads
+Not sure what to write? Run `dart run flutter_buildkit init`. It reads
 flavors, entry points, define files, application ids, Firebase and Sentry usage
 and FVM from the project, shows the reason for every value and lets you tick
-what to apply. Several `main` files per app are supported; see
+what to apply. The file it writes explains every line and lists the settings that
+are not in use as comments. Several `main` files per app are supported; see
 [Project setup](doc/project-setup.md).
 
 ## Crash symbols and traces

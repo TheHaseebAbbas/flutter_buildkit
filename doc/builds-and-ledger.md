@@ -26,8 +26,21 @@ app_builds/
 Artifact file names are
 `<app>-<flavor>-<mode>-<versionName>-b<versionCode>-<datetime>.<type>`, for
 example `my_app-dev-release-1.2.0-b42-20261001-070509.aab`. Without a flavor
-the flavor part is left out. Split-per-ABI APKs get the ABI at the end
-(`...-070509-arm64-v8a.apk`). `<datetime>` is local time, `yyyyMMdd-HHmmss`.
+the flavor part is left out. `<datetime>` is local time, `yyyyMMdd-HHmmss`.
+
+The name of an APK ends with the processors it has code for, read from the
+finished file:
+
+| File | Ending |
+|---|---|
+| APK for one processor, split or not | `-arm64-v8a`, `-armeabi-v7a` or `-x86_64` |
+| APK for two | both, such as `-arm64-v8a-x86_64` |
+| APK for all three | `-universal` |
+| AAB for all three, as Google Play needs it | none |
+| AAB that lacks one | those it has |
+
+`list` and the menu show them too: `arm64`, `all`, or `all, split` for a file
+each.
 
 ### Choosing another folder structure
 
@@ -48,7 +61,7 @@ for the same build:
 | `by-month` | `{year}-{month}/{app}-{flavor}-{mode}-{version}-{datetime}` | `2026-10/my_app-dev-release-1.2.0-b42-20261001-070509/` | Cleaning up by age; many apps in one output folder |
 | `flat` | `{app}-{flavor}-{mode}-{version}-{datetime}` | `my_app-dev-release-1.2.0-b42-20261001-070509/` | Simple, one folder level |
 
-Custom templates use these tokens: `{app}` `{flavor}` `{mode}` `{versionName}`
+Custom templates use these tokens: `{app}` `{flavor}` `{profile}` `{entry}` `{mode}` `{versionName}`
 `{versionCode}` `{version}` (= `<versionName>-b<versionCode>`) `{datetime}`
 `{date}` `{time}` `{year}` `{month}` `{type}`. Use `/` between folders. Values
 are sanitised, and a layout must stay inside the output folder. Examples:

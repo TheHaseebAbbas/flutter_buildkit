@@ -6,7 +6,7 @@ text (or JSON with `--json`) and returns a stable exit code. Global options
 
 | Command | Does |
 |---|---|
-| `build --flavor dev,prod --type aab --mode release` | Builds every combination, one ledger row each. `--version-name`, `--build-number`, `--entry`, `--[no-]obfuscate`, `--split-per-abi`, `--arg`, `--skip-pre-build`, `--notes`. Types: `apk`, `aab`, `ipa`, `web`, `windows`, `macos`, `linux`; IPA and desktop builds need their own system. Defaults: type `apk`, mode `release`, version from `pubspec.yaml`. With flavors in the project, `--flavor` is required (`none` for no flavor). `--abi arm64,arm,x64` picks processors. `--dry-run` prints the commands and folders only. |
+| `build --flavor dev,prod --type aab --mode release` | Builds every combination, one ledger row each. `--version-name`, `--build-number`, `--entry`, `--[no-]obfuscate`, `--split-per-abi`, `--arg`, `--skip-pre-build`, `--notes`. Types: `apk`, `aab`, `ipa`, `web`, `windows`, `macos`, `linux`; IPA and desktop builds need their own system. Defaults: type `apk`, mode `release`, version from `pubspec.yaml`. With flavors in the project, `--flavor` is required (`none` for no flavor). `--abi arm64,arm` picks processors, `--abi all` all three. `--dry-run` prints the commands and folders only. |
 | `build <profile...>` | Builds named profiles from the config; the options above override them. |
 | `version <major\|minor\|patch\|build\|1.2.0+7>` | Raises the version in `pubspec.yaml`; the code always goes up. `--commit` commits it and `--tag` also tags it `v1.2.0`; both refuse when other files have changes. Never pushes. |
 | `publish <id\|latest> --track internal` | Uploads the AAB through the Play API. `--release-status` (default from the config, `draft`), `--fraction`, `--notes`, `--notes-file`. The track is read first; a staged or halted rollout on it is not dropped unless you pass `--replace-existing`. `--mark-only` just records the upload. The `production` track needs `--yes`. |
@@ -18,6 +18,7 @@ text (or JSON with `--json`) and returns a stable exit code. Global options
 | `doctor [--online]` | Checks Flutter, git, JDK, Android SDK, `apksigner`, the CLIs, the Play key (`--online` tries it against Google Play), the output folder, disk space and the ledger. |
 | `verify [--quick]` | Compares the ledger with the disk (files, hashes, symbols, orphan folders). |
 | `prune --dry-run` / `--yes` | Applies the `retention` settings; `--log-days`, `--symbols-keep`. |
+| `init` | Writes `flutter_buildkit.yaml` from what it finds in the project. Asks nothing without a terminal; an existing config is left alone (73). |
 | `list`, `export <fmt> [file]` | `--flavor`, `--profile`, `--status`, `--since 7d`, `--limit`, `--json` (list), `--bom` (csv, for Excel). |
 
 A config that names executables (`flutter: fvm flutter`, ...) in the shared file

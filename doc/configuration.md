@@ -5,8 +5,10 @@ config file, then environment variables (for secrets and tool paths). Command
 line options win for their own settings.
 
 * **Config file:** `flutter_buildkit.yaml` in the Flutter project root (or
-  `-c <file>`). Create a commented starter with
-  `dart run flutter_buildkit init`. Commit it: flavors, layout, entry points
+  `-c <file>`). Create it with
+  `dart run flutter_buildkit init`: every line is explained, and a line that
+  starts with `#` and no space is a setting you can switch on by taking the `#`
+  away. Commit it: flavors, layout, entry points
   and track defaults are project knowledge the whole team shares.
 * **Personal overlay:** `flutter_buildkit.local.yaml` next to it, with the
   same keys, wins over the shared file (maps are merged key by key, lists
@@ -23,14 +25,14 @@ line options win for their own settings.
 |---|---|---|
 | `output_dir` | `app_builds` | Root of the build folders and the ledger, relative to the project. |
 | `output_layout` | `by-flavor` | Folder layout: a preset id or a template (see Output layout). |
-| `file_name` | `{app}-{flavor}-{mode}-{version}-{datetime}` | Artifact file name without extension. |
+| `file_name` | `{app}-{flavor}-{mode}-{version}-{datetime}` | Artifact file name without extension. The processors of an Android file are added at the end; see [Output layout](builds-and-ledger.md#output-layout). |
 | `entry_points` | detected | Named Dart entry points shared by all flavors (`name: path`). `{flavor}` in a path is replaced by the flavor. |
 | `flavors.<name>.entry_points` | none | Entry points of one flavor; replaces the shared list for it. |
 | `ledger` | `<output_dir>/ledger.json` | Ledger file path. |
 | `flutter` | `flutter` | Command that runs Flutter, e.g. `fvm flutter`. |
 | `obfuscate` | `true` | Obfuscate profile/release builds and keep Dart symbols. |
 | `split_per_abi` | `false` | Build one APK per ABI. |
-| `abis` | Flutter's choice | Processors for APKs and AABs: `arm64`, `arm`, `x64`. With `split_per_abi`, one APK for each. |
+| `abis` | Flutter's choice | Processors for APKs and AABs: `arm64`, `arm`, `x64`, or `all` for the three. With `split_per_abi`, one APK for each. |
 | `extra_build_args` | `[]` | Extra arguments for every `flutter build`. |
 | `pre_build.clean` | `false` | Pre-tick `flutter clean` (followed by `pub get`) in the menu. |
 | `pre_build.build_runner` | `true` | Pre-tick `build_runner build` (shown only if the project uses it). |

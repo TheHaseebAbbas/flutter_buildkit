@@ -1,3 +1,31 @@
+## 1.1.0 - 2026-12-30
+
+What you may have to change:
+
+- **APK names end with their processors**, read from the finished file:
+  `-arm64-v8a`, two of them, or `-universal` for all three. Only split APKs had
+  this before. An AAB names them only when it lacks one. A script that expects the
+  old name of an APK needs the new one.
+- **`init` and `autoconfig` are one command.** Without a terminal it stops with exit
+  code 73 when there is a config, where `autoconfig` could change the file, and
+  with 66 outside a Flutter project, where `init` wrote a file.
+
+New:
+
+- `init` is a wizard: what was found in the project, a preview, saving, and the run
+  configurations of VS Code. `autoconfig` still works as another name.
+- The menu offers that wizard when it starts in a project without a config. Other
+  commands never ask.
+- The generated `flutter_buildkit.yaml` explains every line and lists every setting
+  that is not in use as a comment. Your existing file is not touched.
+- `all` stands for the three processors in `abis` and `--abi`.
+- `list`, the menu and the build details show the processors of a build.
+
+Fixes:
+
+- `abis: arm64`, without brackets, was ignored without a word. It works now.
+- The processors of a debug APK are known too.
+
 ## 1.0.1 - 2026-12-29
 
 - Builds take far less room (148 MB instead of 566 MB for the symbols of one app for
