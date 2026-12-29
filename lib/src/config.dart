@@ -4,6 +4,7 @@ import 'package:path/path.dart' as p;
 import 'package:yaml/yaml.dart';
 
 import 'build_paths.dart';
+import 'model/build_options.dart';
 import 'services/process_runner.dart';
 
 /// Per-flavor settings. Every field is optional.
@@ -54,6 +55,99 @@ class FlavorConfig {
         sentryProject: y['sentry_project'] as String?,
         extraArgs: _stringList(y['extra_args']),
       );
+}
+
+/// A named build (`profiles`): a flavor with everything else decided.
+class ProfileConfig {
+  /// Creates a profile; everything left out comes from the flavor.
+  const ProfileConfig({
+    this.flavor,
+    this.type = ArtifactType.apk,
+    this.mode = BuildMode.release,
+    this.abis,
+    this.obfuscate,
+    this.splitPerAbi,
+    this.target,
+    this.dartDefineFile,
+    this.packageName,
+    this.extraArgs = const [],
+  });
+
+  /// Flavor to build, or null for none.
+  final String? flavor;
+
+  /// What to build.
+  final ArtifactType type;
+
+  /// Build mode.
+  final BuildMode mode;
+
+  /// Processors to build for; null leaves the choice to the config.
+  final List<Abi>? abis;
+
+  /// Overrides `obfuscate`.
+  final bool? obfuscate;
+
+  /// Overrides `split_per_abi`.
+  final bool? splitPerAbi;
+
+  /// Overrides the flavor's entry point.
+  final String? target;
+
+  /// Overrides the flavor's define file.
+  final String? dartDefineFile;
+
+  /// Overrides the flavor's application id.
+  final String? packageName;
+
+  /// Arguments added after those of the config and the flavor.
+  final List<String> extraArgs;
+
+  static const _keys = {
+    'flavor',
+    'type',
+    'mode',
+    'abis',
+    'obfuscate',
+    'split_per_abi',
+    'target',
+    'dart_define_file',
+    'package_name',
+    'extra_args',
+  };
+
+  /// Reads the profile [name] from its YAML map.
+  factory ProfileConfig.fromYaml(String name, Object? yaml) {
+    final where = 'profiles.$name';
+    if (yaml != null && yaml is! Map) {
+      throw ConfigException('$where must hold settings such as flavor: dev.');
+    }
+    final y = (yaml as Map?) ?? const {};
+    for (final k in y.keys) {
+      if (!_keys.contains(k)) {
+        throw ConfigException(
+            '$where: unknown setting "$k". Use ${_keys.join(', ')}.');
+      }
+    }
+    try {
+      return ProfileConfig(
+        flavor: y['flavor'] as String?,
+        type: ArtifactType.parse(y['type'] as String? ?? 'apk'),
+        mode: BuildMode.parse(y['mode'] as String? ?? 'release'),
+        abis: y['abis'] == null
+            ? null
+            : [for (final a in _stringList(y['abis'])) Abi.parse(a)],
+        obfuscate: y['obfuscate'] as bool?,
+        splitPerAbi: y['split_per_abi'] as bool?,
+        target: y['target'] as String?,
+        dartDefineFile: y['dart_define_file'] as String?,
+        packageName: y['package_name'] as String?,
+        extraArgs: _stringList(y['extra_args']),
+      );
+    } on FormatException catch (e) {
+      throw ConfigException('$where: ${e.message}');
+    }
+  }
 }
 
 /// Which pre-build steps are ticked by default in the build menu.
@@ -171,6 +265,8 @@ class AppConfig {
     this.androidRetrace,
     this.androidNdkStack,
     this.flavors = const {},
+    this.profiles = const {},
+    this.abis = const [],
     this.play = const PlayConfig(),
     this.crashlytics = const CrashlyticsConfig(),
     this.sentry = const SentryConfig(),
@@ -257,6 +353,13 @@ class AppConfig {
 
   /// Per-flavor settings by flavor name (`flavors`).
   final Map<String, FlavorConfig> flavors;
+
+  /// Named builds (`profiles`).
+  final Map<String, ProfileConfig> profiles;
+
+  /// Processors to build APKs and AABs for (`abis`); empty for Flutter's own
+  /// choice.
+  final List<Abi> abis;
 
   /// Google Play settings (`play`).
   final PlayConfig play;
@@ -434,6 +537,8 @@ class AppConfig {
           androidRetrace: c.androidRetrace,
           androidNdkStack: c.androidNdkStack,
           flavors: c.flavors,
+          profiles: c.profiles,
+          abis: c.abis,
           play: c.play,
           crashlytics: c.crashlytics,
           sentry: c.sentry,
@@ -503,6 +608,11 @@ class AppConfig {
         for (final e in flavorsY.entries)
           '${e.key}': FlavorConfig.fromYaml(_map(e.value)),
       },
+      profiles: {
+        for (final e in _map(y['profiles']).entries)
+          '${e.key}': ProfileConfig.fromYaml('${e.key}', e.value),
+      },
+      abis: _abis(y['abis']),
       play: PlayConfig(
         serviceAccountJson: expand(env['PLAY_SERVICE_ACCOUNT_JSON'] ??
             playY['service_account_json'] as String?),
@@ -524,6 +634,14 @@ class AppConfig {
         url: env['SENTRY_URL'] ?? sentryY['url'] as String?,
       ),
     );
+  }
+
+  static List<Abi> _abis(Object? v) {
+    try {
+      return [for (final a in _stringList(v)) Abi.parse(a)];
+    } on FormatException catch (e) {
+      throw ConfigException('abis: ${e.message}');
+    }
   }
 
   static int? _positiveInt(Object? v, String key) {
@@ -622,6 +740,7 @@ class AppConfig {
       'flutter': flutter.join(' '),
       'obfuscate': '$obfuscate',
       'split_per_abi': '$splitPerAbi',
+      'abis': list([for (final a in abis) a.name]),
       'extra_build_args': list(extraBuildArgs),
       'pre_build.clean': '${preBuild.clean}',
       'pre_build.build_runner': '${preBuild.buildRunner}',
@@ -656,6 +775,16 @@ class AppConfig {
         if (f.extraArgs.isNotEmpty) 'extra_args=${f.extraArgs.join(' ')}',
         if (f.entryPoints.isNotEmpty)
           'entry_points=${f.entryPoints.entries.map((e) => '${e.key}:${e.value}').join(',')}',
+      ].join(' ');
+    }
+    for (final e in profiles.entries) {
+      final f = e.value;
+      lines['profiles.${e.key}'] = [
+        if (f.flavor != null) 'flavor=${f.flavor}',
+        f.type.name,
+        f.mode.name,
+        if (f.abis != null) 'abis=${f.abis!.map((a) => a.name).join(',')}',
+        if (f.dartDefineFile != null) 'dart_define_file=${f.dartDefineFile}',
       ].join(' ');
     }
     final width =
@@ -707,6 +836,7 @@ flutter: flutter
 # Obfuscate release/profile builds and keep Dart symbols for crash tools.
 obfuscate: true
 split_per_abi: false
+# abis: [arm64, arm, x64]   # processors to build for (default: Flutter's choice)
 extra_build_args: []
 
 # Steps pre-ticked in the build menu (you can change them per build).
@@ -730,6 +860,16 @@ flavors:
   # prod:
   #   target: lib/main_prod.dart
   #   package_name: com.example.app
+
+# Named builds, started with "flutter_buildkit build <name>". A profile takes
+# its flavor's settings and overrides those it names.
+# profiles:
+#   beta-staging:
+#     flavor: beta
+#     type: apk              # apk, aab, ipa
+#     mode: release
+#     abis: [arm64]
+#     dart_define_file: config/staging.json
 
 # What "delete" keeps (symbols, mappings and the ledger row) and what "prune"
 # removes. retain_on lists "published", "play" (any Play upload) or Play tracks.

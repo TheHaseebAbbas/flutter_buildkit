@@ -57,3 +57,30 @@ enum BuildMode {
         orElse: () => throw FormatException('Unknown build mode: $value'),
       );
 }
+
+/// An Android processor type.
+enum Abi {
+  /// 64-bit ARM, nearly every phone.
+  arm64('arm64-v8a', 'android-arm64'),
+
+  /// 32-bit ARM, old phones.
+  arm('armeabi-v7a', 'android-arm'),
+
+  /// 64-bit Intel, emulators.
+  x64('x86_64', 'android-x64');
+
+  const Abi(this.folder, this.platform);
+
+  /// Name of its folder in an APK.
+  final String folder;
+
+  /// Value for `--target-platform`.
+  final String platform;
+
+  /// Parses [value], such as `arm64` or `arm64-v8a`.
+  static Abi parse(String value) => Abi.values.firstWhere(
+        (a) => value == a.name || value == a.folder || value == a.platform,
+        orElse: () => throw FormatException(
+            'Unknown processor "$value". Use arm64, arm or x64.'),
+      );
+}

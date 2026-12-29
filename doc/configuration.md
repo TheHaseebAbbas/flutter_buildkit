@@ -30,6 +30,7 @@ line options win for their own settings.
 | `flutter` | `flutter` | Command that runs Flutter, e.g. `fvm flutter`. |
 | `obfuscate` | `true` | Obfuscate profile/release builds and keep Dart symbols. |
 | `split_per_abi` | `false` | Build one APK per ABI. |
+| `abis` | Flutter's choice | Processors for APKs and AABs: `arm64`, `arm`, `x64`. With `split_per_abi`, one APK for each. |
 | `extra_build_args` | `[]` | Extra arguments for every `flutter build`. |
 | `pre_build.clean` | `false` | Pre-tick `flutter clean` (followed by `pub get`) in the menu. |
 | `pre_build.build_runner` | `true` | Pre-tick `build_runner build` (shown only if the project uses it). |
@@ -41,6 +42,7 @@ line options win for their own settings.
 | `flavors.<name>.firebase_app_id` | from `google-services.json` | Crashlytics app id. |
 | `flavors.<name>.sentry_project` | `sentry.project` | Sentry project for this flavor. |
 | `flavors.<name>.extra_args` | `[]` | Extra `flutter build` arguments for this flavor. |
+| `profiles.<name>` | none | A named build; see Profiles. |
 | `play.service_account_json` | none | Play service account key (path). |
 | `play.default_track` | `internal` | `internal`, `alpha`, `beta` or `production`. |
 | `play.default_release_status` | `draft` | `draft`, `completed` or `inProgress`. A draft is finished in Play Console, so a wrong pick never rolls out to users. |
@@ -55,6 +57,27 @@ line options win for their own settings.
 | `delete_policy.retain_on` | `[published, alpha, beta, production]` | What keeps a build's symbols and row when it is deleted: `published` (marked published), `play` (any Play upload) or Play track names. Uploads to `internal` do not count by default. |
 | `retention.log_days` | `90` | `prune` removes `build.log` and failed builds older than this many days. |
 | `retention.symbols_keep_last` | none | `prune` removes the local symbols of released builds beyond the newest N per app and flavor, only when already uploaded to Crashlytics or Sentry. |
+
+## Profiles
+
+A flavor has one set of settings. When you build the same flavor in several
+ways, name each of them:
+
+```yaml
+profiles:
+  beta-staging:
+    flavor: beta
+    type: apk                 # apk (default), aab, ipa
+    mode: release             # default
+    abis: [arm64]
+    dart_define_file: config/staging.json
+```
+
+`flutter_buildkit build beta-staging` builds it; name several to build several.
+Settings: `flavor`, `type`, `mode`, `abis`, `obfuscate`, `split_per_abi`,
+`target`, `dart_define_file`, `package_name`, `extra_args`. What a profile
+leaves out comes from its flavor and then from the config. `extra_args` are
+added to those of the flavor. Options on the command line win over the profile.
 
 ## Trusting a config
 

@@ -23,6 +23,7 @@ Commands:
 
 Commands for scripts and CI (no prompts; see "Exit codes"):
   build    Build: --flavor dev,prod --type aab --mode release [--version-name 1.2.0 --build-number 42]
+           or a profile from the config: build beta-staging [--dry-run]
   publish  Upload an AAB to Google Play: publish <id|latest> --track internal [--release-status draft]
   mark     Mark builds as published: mark <id...> [--clear]
   symbols  Upload debug symbols: symbols <id|latest> --to crashlytics,sentry

@@ -7,6 +7,7 @@ class BuildArtifact {
     required this.path,
     required this.sizeBytes,
     required this.sha256,
+    this.abis = const [],
   });
 
   /// Path relative to the ledger's root folder.
@@ -18,15 +19,23 @@ class BuildArtifact {
   /// Hex SHA-256 digest of the file; empty when unknown.
   final String sha256;
 
+  /// Android processors it has code for, e.g. `arm64-v8a`; empty when unknown.
+  final List<String> abis;
+
   /// Returns the JSON form stored in the ledger.
-  Map<String, Object?> toJson() =>
-      {'path': path, 'sizeBytes': sizeBytes, 'sha256': sha256};
+  Map<String, Object?> toJson() => {
+        'path': path,
+        'sizeBytes': sizeBytes,
+        'sha256': sha256,
+        if (abis.isNotEmpty) 'abis': abis,
+      };
 
   /// Reads an artifact from its ledger JSON; missing size and digest default to 0 and empty.
   factory BuildArtifact.fromJson(Map<String, Object?> json) => BuildArtifact(
         path: json['path']! as String,
         sizeBytes: (json['sizeBytes'] as num?)?.toInt() ?? 0,
         sha256: json['sha256'] as String? ?? '',
+        abis: [for (final a in (json['abis'] as List?) ?? const []) '$a'],
       );
 }
 
@@ -235,6 +244,7 @@ class BuildRecord {
     this.packageName,
     this.target,
     this.entryPoint,
+    this.profile,
     this.symbolsDir,
     this.mappingFile,
     this.obfuscated = false,
@@ -288,6 +298,9 @@ class BuildRecord {
 
   /// Name of the entry point (e.g. `admin`), when the build used a named one.
   final String? entryPoint;
+
+  /// Config profile it was built from; null for none.
+  final String? profile;
 
   /// Folder holding this build, relative to the ledger's root folder.
   final String outputDir;
@@ -520,6 +533,7 @@ class BuildRecord {
       createdAt: createdAt,
       target: target,
       entryPoint: entryPoint,
+      profile: profile,
       outputDir: outputDir,
       artifacts: artifacts,
       symbolsDir: clearSymbols ? null : symbolsDir,
@@ -557,6 +571,7 @@ class BuildRecord {
         'createdAt': createdAt.toUtc().toIso8601String(),
         if (target != null) 'target': target,
         if (entryPoint != null) 'entryPoint': entryPoint,
+        if (profile != null) 'profile': profile,
         'outputDir': outputDir,
         'artifacts': [for (final a in artifacts) a.toJson()],
         if (symbolsDir != null) 'symbolsDir': symbolsDir,
@@ -617,6 +632,7 @@ class BuildRecord {
       createdAt: DateTime.parse(json['createdAt']! as String),
       target: json['target'] as String?,
       entryPoint: json['entryPoint'] as String?,
+      profile: json['profile'] as String?,
       outputDir: json['outputDir']! as String,
       artifacts: [
         for (final a in (json['artifacts'] as List?) ?? const [])

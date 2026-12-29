@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:path/path.dart' as p;
 
+import 'build_plan.dart';
 import 'config.dart';
 import 'entry_points.dart';
 import 'flutter_project.dart';
@@ -191,6 +192,18 @@ class App {
   Future<void> _build() async {
     console.heading('Build');
 
+    if (config.profiles.isNotEmpty) {
+      final names = config.profiles.keys.toList();
+      final pick = await console.choose(
+          'Build what?', [...names, 'Choose everything myself'],
+          backLabel: 'Cancel');
+      if (pick == null) return;
+      if (pick < names.length) {
+        return _runBuilds([profileRequest(config, project, names[pick])],
+            defaultPreBuildSteps(config, availablePreBuildSteps(project)));
+      }
+    }
+
     // Flavors (multi select, "a" ticks all).
     final flavors = project.flavors;
     List<String?> chosenFlavors;
@@ -345,18 +358,29 @@ class App {
             for (final mode in chosenModes)
               _request(flavor, entry, type, mode, name, code,
                   obfuscate: obfuscate,
-                  splitPerAbi: splitPerAbi,
+                  splitPerAbi: splitPerAbi && type == ArtifactType.apk,
                   extraBuildArgs: extraBuildArgs),
     ];
 
+    await _runBuilds(requests, preSteps);
+  }
+
+  Future<void> _runBuilds(
+      List<BuildRequest> requests, List<PreBuildStep> preSteps) async {
+    final first = requests.first;
     console
       ..heading('Plan')
       ..kv('App', project.appName)
-      ..kv('Version', '$name+$code')
-      ..kv('Obfuscate', obfuscate ? 'yes (release/profile)' : 'no')
-      ..kv('Split ABI', splitPerAbi ? 'yes (APK)' : 'no')
+      ..kv('Version', '${first.versionName}+${first.versionCode}')
+      ..kv('Obfuscate', first.obfuscate ? 'yes (release/profile)' : 'no')
+      ..kv('Split ABI', requests.any((r) => r.splitPerAbi) ? 'yes (APK)' : 'no')
+      ..kv(
+          'Processors',
+          first.abis.isEmpty
+              ? 'Flutter default'
+              : first.abis.map((a) => a.name).join(', '))
       ..kv('Extra args',
-          extraBuildArgs.isEmpty ? 'none' : extraBuildArgs.join(' '))
+          first.extraArgs.isEmpty ? 'none' : first.extraArgs.join(' '))
       ..kv(
           'Before',
           preSteps.isEmpty
@@ -386,11 +410,10 @@ class App {
     final done = <BuildRecord>[];
     final failed = <String>[];
     for (final r in requests) {
-      final label = '${r.flavor ?? 'default'} ${r.mode.name} ${r.type.name}'
-          '${r.entryPoint == null ? '' : ' ${r.entryPoint}'}';
+      final label = r.label;
       console.heading('Building $label');
       try {
-        done.add(await builder.build(_withPreBuild(r, ran)));
+        done.add(await builder.build(r.withPreBuild(ran)));
       } on BuildException catch (e) {
         failed.add('$label: $e');
         console.error('$e');
@@ -426,30 +449,13 @@ class App {
       versionCode: code,
       obfuscate: obfuscate,
       splitPerAbi: splitPerAbi,
+      abis: config.abis,
       extraArgs: [...extraBuildArgs, ...fc.extraArgs],
       packageName: type.isAndroid
           ? (fc.packageName ?? project.packageName(flavor))
           : null,
     );
   }
-
-  BuildRequest _withPreBuild(BuildRequest r, List<String> steps) =>
-      BuildRequest(
-        type: r.type,
-        mode: r.mode,
-        flavor: r.flavor,
-        target: r.target,
-        entryPoint: r.entryPoint,
-        dartDefineFile: r.dartDefineFile,
-        versionName: r.versionName,
-        versionCode: r.versionCode,
-        obfuscate: r.obfuscate,
-        splitPerAbi: r.splitPerAbi,
-        extraArgs: r.extraArgs,
-        packageName: r.packageName,
-        preBuild: steps,
-        notes: r.notes,
-      );
 
   // ---- list and details --------------------------------------------------
 

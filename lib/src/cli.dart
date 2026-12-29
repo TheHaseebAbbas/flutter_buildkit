@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:args/args.dart';
 import 'package:path/path.dart' as p;
 
+import 'build_plan.dart';
 import 'config.dart';
 import 'entry_points.dart';
 import 'flutter_project.dart';
@@ -94,7 +95,8 @@ void addCommandOptions(ArgParser parser) {
         help: 'prune: keep local symbols of the newest N released builds per '
             'flavor (default: retention.symbols_keep_last).')
     ..addFlag('dry-run',
-        negatable: false, help: 'Show what delete would do; change nothing.')
+        negatable: false,
+        help: 'build, delete, prune: show what would happen; change nothing.')
     ..addMultiOption('flavor',
         help: 'build: flavors to build ("none" for no flavor). '
             'list/export: filter.')
@@ -112,6 +114,10 @@ void addCommandOptions(ArgParser parser) {
         help: 'build: obfuscate and keep Dart symbols (default: the config).')
     ..addFlag('split-per-abi',
         negatable: false, help: 'build: one APK per ABI.')
+    ..addMultiOption('abi',
+        help: 'build: processors, arm64, arm or x64 (default: the config).',
+        splitCommas: true)
+    ..addMultiOption('profile', help: 'list/export: filter by profile.')
     ..addMultiOption('arg',
         help: 'build: extra argument for flutter build (repeatable).')
     ..addFlag('skip-pre-build',
@@ -221,7 +227,7 @@ class Cli {
     final rest = args.rest.skip(1).toList();
     try {
       return switch (command) {
-        'build' => await _build(args),
+        'build' => await _build(args, rest),
         'publish' => await _publish(args, rest),
         'mark' => await _mark(args, rest),
         'symbols' => await _symbols(args, rest),
@@ -240,6 +246,9 @@ class Cli {
     } on FormatException catch (e) {
       err.writeln(e.message);
       return ExitCodes.usage;
+    } on ConfigException catch (e) {
+      err.writeln('Config error: $e');
+      return ExitCodes.config;
     }
   }
 
@@ -287,6 +296,13 @@ class Cli {
           if (flavors.contains(r.flavor ?? 'none') ||
               flavors.contains(r.flavorLabel))
             r,
+      ];
+    }
+    final profiles = a['profile'] as List<String>;
+    if (profiles.isNotEmpty) {
+      records = [
+        for (final r in records)
+          if (profiles.contains(r.profile)) r,
       ];
     }
     if (a['status'] case final String status) {
@@ -711,21 +727,38 @@ class Cli {
 
   // ---- build -------------------------------------------------------------
 
-  Future<int> _build(ArgResults a) async {
+  Future<int> _build(ArgResults a, List<String> profiles) async {
     final project = _project;
     final config = _config;
+    if (profiles.isNotEmpty) {
+      for (final name in profiles) {
+        if (!config.profiles.containsKey(name)) {
+          throw _Usage('No profile "$name" in the config. '
+              '${config.profiles.isEmpty ? 'It has none.' : 'Use ${config.profiles.keys.join(', ')}.'}');
+        }
+      }
+      for (final o in const ['flavor', 'entry']) {
+        if (a.wasParsed(o)) {
+          throw _Usage('A profile already decides --$o; leave one out.');
+        }
+      }
+    }
 
     var flavors = <String?>[
-      for (final f in a['flavor'] as List<String>) f == 'none' ? null : f,
+      for (final f in profiles.isEmpty
+          ? a['flavor'] as List<String>
+          : [for (final name in profiles) config.profiles[name]?.flavor])
+        f == 'none' ? null : f,
     ];
     if (flavors.isEmpty) {
       if (project.flavors.isNotEmpty) {
         throw _Usage('Pass --flavor with one or more of '
-            '${project.flavors.join(', ')} (or "none").');
+            '${project.flavors.join(', ')} (or "none")'
+            '${config.profiles.isEmpty ? '' : ', or a profile: ${config.profiles.keys.join(', ')}'}.');
       }
       flavors = [null];
     } else {
-      for (final f in flavors.whereType<String>()) {
+      for (final f in flavors.whereType<String>().toSet()) {
         if (project.flavors.isNotEmpty && !project.flavors.contains(f)) {
           err.writeln('Note: "$f" is not among the detected flavors '
               '(${project.flavors.join(', ')}).');
@@ -733,33 +766,39 @@ class Cli {
       }
     }
     final types = [
-      for (final t in (a['type'] as List<String>).isEmpty
-          ? const ['apk']
-          : a['type'] as List<String>)
-        ArtifactType.parse(t),
+      for (final t in a['type'] as List<String>) ArtifactType.parse(t),
     ];
-    if (types.contains(ArtifactType.ipa) && !Platform.isMacOS) {
-      throw _Usage('IPA builds need macOS.');
-    }
     final modes = [
-      for (final m in (a['mode'] as List<String>).isEmpty
-          ? const ['release']
-          : a['mode'] as List<String>)
-        BuildMode.parse(m),
+      for (final m in a['mode'] as List<String>) BuildMode.parse(m),
     ];
-    final current = project.version;
-    final versionName = (a['version-name'] as String?) ?? current.name;
+    final abis = a.wasParsed('abi')
+        ? [for (final x in a['abi'] as List<String>) Abi.parse(x)]
+        : null;
+    final versionName = a['version-name'] as String?;
     final versionCode = a['build-number'] == null
-        ? current.code
+        ? null
         : (int.tryParse(a['build-number'] as String) ??
             (throw _Usage('--build-number needs a whole number.')));
-    final obfuscate =
-        a.wasParsed('obfuscate') ? a['obfuscate'] as bool : config.obfuscate;
-    final splitPerAbi = (a['split-per-abi'] as bool) || config.splitPerAbi;
+    final obfuscate = a.wasParsed('obfuscate') ? a['obfuscate'] as bool : null;
+    final splitPerAbi = (a['split-per-abi'] as bool) ? true : null;
     final wantedEntries = a['entry'] as List<String>;
 
-    final requests = <BuildRequest>[];
-    for (final flavor in flavors) {
+    final requests = <BuildRequest>[
+      for (final name in profiles)
+        for (final type in types.isEmpty ? [null] : types)
+          for (final mode in modes.isEmpty ? [null] : modes)
+            profileRequest(config, project, name,
+                type: type,
+                mode: mode,
+                versionName: versionName,
+                versionCode: versionCode,
+                obfuscate: obfuscate,
+                splitPerAbi: splitPerAbi,
+                abis: abis,
+                extraArgs: a['arg'] as List<String>,
+                notes: a['notes'] as String?),
+    ];
+    for (final flavor in profiles.isEmpty ? flavors : const <String?>[]) {
       var entries = entryPointsFor(config, project, flavor);
       if (wantedEntries.isEmpty) {
         entries = entries.take(1).toList();
@@ -777,8 +816,8 @@ class Cli {
       }
       final fc = config.flavor(flavor);
       for (final entry in entries) {
-        for (final type in types) {
-          for (final mode in modes) {
+        for (final type in types.isEmpty ? [ArtifactType.apk] : types) {
+          for (final mode in modes.isEmpty ? [BuildMode.release] : modes) {
             requests.add(BuildRequest(
               type: type,
               mode: mode,
@@ -786,10 +825,12 @@ class Cli {
               target: entry.path,
               entryPoint: entry.name,
               dartDefineFile: fc.dartDefineFile,
-              versionName: versionName,
-              versionCode: versionCode,
-              obfuscate: obfuscate,
-              splitPerAbi: splitPerAbi && type == ArtifactType.apk,
+              versionName: versionName ?? project.version.name,
+              versionCode: versionCode ?? project.version.code,
+              obfuscate: obfuscate ?? config.obfuscate,
+              splitPerAbi: (splitPerAbi ?? config.splitPerAbi) &&
+                  type == ArtifactType.apk,
+              abis: abis ?? config.abis,
               extraArgs: [
                 ...config.extraBuildArgs,
                 ...(a['arg'] as List<String>),
@@ -805,27 +846,27 @@ class Cli {
       }
     }
     if (requests.isEmpty) throw _Usage('Nothing to build.');
+    if (requests.any((r) => r.type == ArtifactType.ipa) && !Platform.isMacOS) {
+      throw _Usage('IPA builds need macOS.');
+    }
     for (final w in versionCodeWarnings(ledger, project.appName, requests)) {
       err.writeln('Warning: $w');
     }
 
-    final streamRunner = runner;
+    final steps = (a['skip-pre-build'] as bool)
+        ? const <PreBuildStep>[]
+        : defaultPreBuildSteps(config, availablePreBuildSteps(project));
+    if (a['dry-run'] as bool) return _dryRun(requests, steps);
+
     var ran = const <String>[];
-    if (!(a['skip-pre-build'] as bool)) {
-      final steps =
-          defaultPreBuildSteps(config, availablePreBuildSteps(project));
-      if (steps.isNotEmpty) {
-        try {
-          ran = await PreBuildRunner(
-                  project: project,
-                  config: config,
-                  runner: streamRunner,
-                  log: _log)
-              .run(steps);
-        } on PreBuildException catch (e) {
-          err.writeln('$e');
-          return ExitCodes.buildFailed;
-        }
+    if (steps.isNotEmpty) {
+      try {
+        ran = await PreBuildRunner(
+                project: project, config: config, runner: runner, log: _log)
+            .run(steps);
+      } on PreBuildException catch (e) {
+        err.writeln('$e');
+        return ExitCodes.buildFailed;
       }
     }
 
@@ -833,31 +874,15 @@ class Cli {
         project: project,
         config: config,
         ledger: ledger,
-        runner: streamRunner,
+        runner: runner,
         log: _log);
     final done = <BuildRecord>[];
     final failed = <Map<String, String>>[];
     for (final r in requests) {
-      final label = '${r.flavor ?? 'default'} ${r.mode.name} ${r.type.name}'
-          '${r.entryPoint == null ? '' : ' ${r.entryPoint}'}';
+      final label = r.label;
       _log('\n== Building $label');
       try {
-        done.add(await builder.build(BuildRequest(
-          type: r.type,
-          mode: r.mode,
-          flavor: r.flavor,
-          target: r.target,
-          entryPoint: r.entryPoint,
-          dartDefineFile: r.dartDefineFile,
-          versionName: r.versionName,
-          versionCode: r.versionCode,
-          obfuscate: r.obfuscate,
-          splitPerAbi: r.splitPerAbi,
-          extraArgs: r.extraArgs,
-          packageName: r.packageName,
-          preBuild: ran,
-          notes: r.notes,
-        )));
+        done.add(await builder.build(r.withPreBuild(ran)));
       } on BuildException catch (e) {
         failed.add({'build': label, 'message': e.message});
         err.writeln('FAILED $label: ${e.message}');
@@ -875,5 +900,37 @@ class Cli {
       }
     }
     return failed.isEmpty ? ExitCodes.ok : ExitCodes.buildFailed;
+  }
+
+  int _dryRun(List<BuildRequest> requests, List<PreBuildStep> steps) {
+    final builder = FlutterBuilder(
+        project: _project, config: _config, ledger: ledger, runner: runner);
+    final before = [
+      for (final c in planPreBuild(_config, steps)) describeCommand(c.command),
+    ];
+    final plans = [for (final r in requests) builder.plan(r)];
+    if (_json) {
+      _emit({
+        'dryRun': true,
+        'before': before,
+        'builds': [
+          for (final plan in plans)
+            {
+              'command': describeCommand(plan.command),
+              'outputDir': plan.outDir,
+            },
+        ],
+      });
+      return ExitCodes.ok;
+    }
+    for (final c in before) {
+      out.writeln('\$ $c');
+    }
+    for (final plan in plans) {
+      out
+        ..writeln('\$ ${describeCommand(plan.command)}')
+        ..writeln('  -> ${plan.outDir}');
+    }
+    return ExitCodes.ok;
   }
 }

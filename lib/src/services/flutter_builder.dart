@@ -29,6 +29,8 @@ class BuildRequest {
     this.dartDefineFile,
     this.obfuscate = true,
     this.splitPerAbi = false,
+    this.abis = const [],
+    this.profile,
     this.extraArgs = const [],
     this.packageName,
     this.preBuild = const [],
@@ -65,6 +67,12 @@ class BuildRequest {
   /// Whether to pass `--split-per-abi` (APK builds only).
   final bool splitPerAbi;
 
+  /// Processors to build an APK or AAB for; empty for Flutter's own choice.
+  final List<Abi> abis;
+
+  /// Name of the config profile this build comes from, or null.
+  final String? profile;
+
   /// Additional raw arguments appended to the `flutter build` command.
   final List<String> extraArgs;
 
@@ -79,6 +87,32 @@ class BuildRequest {
 
   /// Obfuscation is only valid for profile and release builds.
   bool get willObfuscate => obfuscate && mode.supportsObfuscation;
+
+  /// Short description for messages, e.g. `dev release apk`.
+  String get label => profile == null
+      ? '${flavor ?? 'default'} ${mode.name} ${type.name}'
+          '${entryPoint == null ? '' : ' $entryPoint'}'
+      : '$profile (${mode.name} ${type.name})';
+
+  /// The same request with the pre-build [steps] that ran.
+  BuildRequest withPreBuild(List<String> steps) => BuildRequest(
+        type: type,
+        mode: mode,
+        flavor: flavor,
+        target: target,
+        entryPoint: entryPoint,
+        dartDefineFile: dartDefineFile,
+        versionName: versionName,
+        versionCode: versionCode,
+        obfuscate: obfuscate,
+        splitPerAbi: splitPerAbi,
+        abis: abis,
+        profile: profile,
+        extraArgs: extraArgs,
+        packageName: packageName,
+        preBuild: steps,
+        notes: notes,
+      );
 }
 
 /// Thrown when a build cannot be run or `flutter build` fails.
@@ -109,6 +143,8 @@ List<String> flutterBuildArgs(BuildRequest r, {String? symbolsDir}) => [
         '--split-debug-info=$symbolsDir',
       ],
       if (r.splitPerAbi && r.type == ArtifactType.apk) '--split-per-abi',
+      if (r.abis.isNotEmpty && r.type.isAndroid)
+        '--target-platform=${r.abis.map((a) => a.platform).join(',')}',
       ...r.extraArgs,
     ];
 
@@ -166,30 +202,47 @@ class FlutterBuilder {
   /// Returns the stored [BuildRecord]. Throws [BuildException] if the build fails.
   Future<BuildRecord> build(BuildRequest request) async {
     final started = DateTime.now();
-    final appName = project.appName;
-    final paths = BuildPaths(config.outputRoot,
-        layout: config.effectiveLayout, fileName: config.fileName);
-    BuildNaming naming(ArtifactType type) => BuildNaming(
-          appName: appName,
-          flavor: request.flavor,
-          mode: request.mode,
-          versionName: request.versionName,
-          versionCode: request.versionCode,
-          time: started,
-          type: type,
-          entry: request.entryPoint,
-        );
     // Pick the id first, so a collision cannot surface after the build.
     final id = _freshId(started);
-    final outDir = paths.uniqueBuildDir(naming(request.type));
+    final outDir = _paths.uniqueBuildDir(_naming(request, started));
     await Directory(outDir).create(recursive: true);
     InterruptGuard.protect(outDir);
     try {
-      return await _run(request, started, id, outDir, paths, naming);
+      return await _run(request, started, id, outDir);
     } finally {
       InterruptGuard.release(outDir);
     }
   }
+
+  /// The folder [request] would be built into now, and the command that would
+  /// run. Changes nothing.
+  ({String outDir, List<String> command}) plan(BuildRequest request) {
+    final outDir = _paths.uniqueBuildDir(_naming(request, DateTime.now()));
+    return (outDir: outDir, command: _command(request, outDir));
+  }
+
+  BuildPaths get _paths => BuildPaths(config.outputRoot,
+      layout: config.effectiveLayout, fileName: config.fileName);
+
+  BuildNaming _naming(BuildRequest r, DateTime time) => BuildNaming(
+        appName: project.appName,
+        flavor: r.flavor,
+        mode: r.mode,
+        versionName: r.versionName,
+        versionCode: r.versionCode,
+        time: time,
+        type: r.type,
+        entry: r.entryPoint,
+        profile: r.profile,
+      );
+
+  List<String> _command(BuildRequest r, String outDir) => [
+        ...config.flutter,
+        ...flutterBuildArgs(r, symbolsDir: _dartSymbols(r, outDir)),
+      ];
+
+  String? _dartSymbols(BuildRequest r, String outDir) =>
+      r.willObfuscate ? p.join(outDir, BuildPaths.symbolsFolder, 'dart') : null;
 
   String _freshId(DateTime started) {
     var id = newBuildId(started);
@@ -204,17 +257,9 @@ class FlutterBuilder {
     DateTime started,
     String id,
     String outDir,
-    BuildPaths paths,
-    BuildNaming Function(ArtifactType) naming,
   ) async {
-    final symbolsDir = request.willObfuscate
-        ? p.join(outDir, BuildPaths.symbolsFolder, 'dart')
-        : null;
-
-    final command = [
-      ...config.flutter,
-      ...flutterBuildArgs(request, symbolsDir: symbolsDir),
-    ];
+    final symbolsDir = _dartSymbols(request, outDir);
+    final command = _command(request, outDir);
     final commandLine = describeCommand(command);
     log('\$ $commandLine\n');
     final logFile = p.join(outDir, buildLogName);
@@ -260,7 +305,7 @@ class FlutterBuilder {
 
     final artifacts = <BuildArtifact>[];
     for (final source in outputs) {
-      final name = paths.artifactFileName(naming(request.type),
+      final name = _paths.artifactFileName(_naming(request, started),
           suffix: outputs.length > 1 ? _abiSuffix(source.path) : null);
       final dest = File(p.join(outDir, BuildPaths.artifactsFolder, name));
       await dest.parent.create(recursive: true);
@@ -269,6 +314,7 @@ class FlutterBuilder {
         path: ledger.relativize(dest.path),
         sizeBytes: await dest.length(),
         sha256: (await sha256.bind(dest.openRead()).first).toString(),
+        abis: request.type.isAndroid ? artifactAbis(dest) : const [],
       ));
     }
 
@@ -304,6 +350,7 @@ class FlutterBuilder {
       appName: project.appName,
       packageName: request.packageName,
       flavor: request.flavor,
+      profile: request.profile,
       mode: request.mode,
       type: request.type,
       versionName: request.versionName,
@@ -353,6 +400,7 @@ class FlutterBuilder {
       appName: project.appName,
       packageName: request.packageName,
       flavor: request.flavor,
+      profile: request.profile,
       mode: request.mode,
       type: request.type,
       versionName: request.versionName,

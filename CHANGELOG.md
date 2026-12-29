@@ -1,5 +1,7 @@
 ## Unreleased
 
+Fixes:
+
 - The Android `mapping.txt` is no longer lost when Gradle did not write it
   again because the Android code had not changed. It is matched to the APK or
   AAB by its R8 id, not by its date, and a file of another build is refused
@@ -13,6 +15,15 @@
   application id, not of every flavor. The menu shows it before "Start?".
 - `doctor` no longer creates the output folder.
 - Characters such as `•` in the output of Flutter are shown right on Windows.
+
+Builds:
+
+- Named builds in the config: `profiles`. `build beta-staging` builds one, the
+  menu offers them first, `list` and `export` filter by `--profile`, and
+  layouts have a `{profile}` token.
+- Processor choice with `--abi arm64,arm,x64` or `abis`, for APKs and AABs. The
+  ledger records the processors each file has code for.
+- `build --dry-run` prints the commands and output folders and changes nothing.
 
 ## 0.2.2 - 2026-10-06
 

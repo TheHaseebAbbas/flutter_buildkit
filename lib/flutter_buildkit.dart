@@ -35,6 +35,7 @@ library;
 
 export 'src/cli.dart';
 export 'src/build_paths.dart';
+export 'src/build_plan.dart';
 export 'src/config.dart';
 export 'src/config_trust.dart';
 export 'src/flutter_project.dart';

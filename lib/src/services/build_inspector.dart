@@ -99,7 +99,7 @@ Set<String>? artifactMappingIds(File artifact) {
   try {
     final marker = RegExp('"pg-map-id":"([0-9a-f]+)"');
     return {
-      for (final dex
+      for (final (_, dex)
           in _zipEntries(artifact, RegExp(r'^(?:[^/]+/dex/)?classes\d*\.dex$')))
         for (final m in marker.allMatches(latin1.decode(dex))) m.group(1)!,
     };
@@ -108,9 +108,25 @@ Set<String>? artifactMappingIds(File artifact) {
   }
 }
 
-/// The unpacked contents of the entries of [zip] whose name matches [name].
+/// The processors that [artifact], an APK or AAB, has the app's code for, such
+/// as `arm64-v8a`. Empty when it cannot be read.
+List<String> artifactAbis(File artifact) {
+  final code = RegExp(r'^(?:base/)?lib/([^/]+)/libapp\.so$');
+  try {
+    return [
+      for (final (name, _) in _zipEntries(artifact, code, namesOnly: true))
+        code.firstMatch(name)!.group(1)!,
+    ];
+  } on Object {
+    return const [];
+  }
+}
+
+/// The entries of [zip] whose name matches [name], unpacked unless
+/// [namesOnly].
 // shortcut: no ZIP64, add it when an APK or AAB passes 4 GB.
-Iterable<List<int>> _zipEntries(File zip, RegExp name) sync* {
+Iterable<(String, List<int>)> _zipEntries(File zip, RegExp name,
+    {bool namesOnly = false}) sync* {
   final file = zip.openSync();
   try {
     ByteData read(int at, int count) {
@@ -138,7 +154,9 @@ Iterable<List<int>> _zipEntries(File zip, RegExp name) sync* {
       final nameLength = directory.getUint16(at + 28, little);
       final entry = latin1.decode(
           Uint8List.sublistView(directory, at + 46, at + 46 + nameLength));
-      if (name.hasMatch(entry)) {
+      if (name.hasMatch(entry) && namesOnly) {
+        yield (entry, const []);
+      } else if (name.hasMatch(entry)) {
         final header = directory.getUint32(at + 42, little);
         final local = read(header, 30);
         final data = Uint8List.sublistView(read(
@@ -147,9 +165,12 @@ Iterable<List<int>> _zipEntries(File zip, RegExp name) sync* {
                 local.getUint16(26, little) +
                 local.getUint16(28, little),
             directory.getUint32(at + 20, little)));
-        yield directory.getUint16(at + 10, little) == 0
-            ? data
-            : ZLibDecoder(raw: true).convert(data);
+        yield (
+          entry,
+          directory.getUint16(at + 10, little) == 0
+              ? data
+              : ZLibDecoder(raw: true).convert(data)
+        );
       }
       at += 46 +
           nameLength +
