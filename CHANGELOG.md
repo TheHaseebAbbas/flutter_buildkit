@@ -1,3 +1,10 @@
+## Unreleased
+
+- The Android `mapping.txt` is no longer lost when Gradle did not write it
+  again because the Android code had not changed. It is matched to the APK or
+  AAB by its R8 id, not by its date, and a file of another build is refused
+  with a warning.
+
 ## 0.2.2 - 2026-10-06
 
 - Menus now use the terminal's height. The visible list was capped at 20 rows,

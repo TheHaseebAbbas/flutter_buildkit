@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -77,6 +78,87 @@ Map<String, String> dartBuildIds(Directory dir) {
     if (id != null) out[p.basename(f.path)] = id;
   }
   return out;
+}
+
+/// The id R8 wrote into the header of a `mapping.txt`, or null.
+String? mappingFileId(File mapping) {
+  final file = mapping.openSync();
+  try {
+    return RegExp(r'^# pg_map_id: ([0-9a-f]+)', multiLine: true)
+        .firstMatch(latin1.decode(file.readSync(4096)))
+        ?.group(1);
+  } finally {
+    file.closeSync();
+  }
+}
+
+/// The R8 mapping ids in the code of an APK or AAB. Libraries can bring their
+/// own, so there may be several; empty when the app was not shrunk. Null when
+/// [artifact] cannot be read.
+Set<String>? artifactMappingIds(File artifact) {
+  try {
+    final marker = RegExp('"pg-map-id":"([0-9a-f]+)"');
+    return {
+      for (final dex
+          in _zipEntries(artifact, RegExp(r'^(?:[^/]+/dex/)?classes\d*\.dex$')))
+        for (final m in marker.allMatches(latin1.decode(dex))) m.group(1)!,
+    };
+  } on Object {
+    return null;
+  }
+}
+
+/// The unpacked contents of the entries of [zip] whose name matches [name].
+// shortcut: no ZIP64, add it when an APK or AAB passes 4 GB.
+Iterable<List<int>> _zipEntries(File zip, RegExp name) sync* {
+  final file = zip.openSync();
+  try {
+    ByteData read(int at, int count) {
+      file.setPositionSync(at);
+      final bytes = file.readSync(count);
+      if (bytes.length != count) throw const FormatException('Cut off zip');
+      return ByteData.sublistView(bytes);
+    }
+
+    const little = Endian.little;
+    final length = file.lengthSync();
+    // The end record is 22 bytes plus a comment of at most 65535.
+    final tailSize = length < 65557 ? length : 65557;
+    final tail = read(length - tailSize, tailSize);
+    var end = tailSize - 22;
+    while (end >= 0 && tail.getUint32(end, little) != 0x06054b50) {
+      end--;
+    }
+    if (end < 0) throw const FormatException('Not a zip file');
+
+    final directory = read(
+        tail.getUint32(end + 16, little), tail.getUint32(end + 12, little));
+    var at = 0;
+    for (var i = tail.getUint16(end + 10, little); i > 0; i--) {
+      final nameLength = directory.getUint16(at + 28, little);
+      final entry = latin1.decode(
+          Uint8List.sublistView(directory, at + 46, at + 46 + nameLength));
+      if (name.hasMatch(entry)) {
+        final header = directory.getUint32(at + 42, little);
+        final local = read(header, 30);
+        final data = Uint8List.sublistView(read(
+            header +
+                30 +
+                local.getUint16(26, little) +
+                local.getUint16(28, little),
+            directory.getUint32(at + 20, little)));
+        yield directory.getUint16(at + 10, little) == 0
+            ? data
+            : ZLibDecoder(raw: true).convert(data);
+      }
+      at += 46 +
+          nameLength +
+          directory.getUint16(at + 30, little) +
+          directory.getUint16(at + 32, little);
+    }
+  } finally {
+    file.closeSync();
+  }
 }
 
 /// Reads the signing certificate of an APK or AAB with `apksigner` or
