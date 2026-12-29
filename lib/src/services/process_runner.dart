@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 /// Runs external tools (flutter, firebase, sentry-cli). Swappable in tests.
@@ -74,6 +75,9 @@ class ProcessRunner {
         workingDirectory: workingDirectory,
         environment: environment,
         runInShell: Platform.isWindows,
+        // Flutter and Dart write UTF-8 on Windows too, whatever its code page.
+        stdoutEncoding: const Utf8Codec(allowMalformed: true),
+        stderrEncoding: const Utf8Codec(allowMalformed: true),
       );
 
   /// Whether the command can be started at all.

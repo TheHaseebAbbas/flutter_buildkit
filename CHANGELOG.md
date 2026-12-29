@@ -12,6 +12,7 @@
 - The warning about a used version code compares builds of the same
   application id, not of every flavor. The menu shows it before "Start?".
 - `doctor` no longer creates the output folder.
+- Characters such as `•` in the output of Flutter are shown right on Windows.
 
 ## 0.2.2 - 2026-10-06
 
